@@ -1,10 +1,10 @@
 {
-  "name": "amt-mainnet-backend",
-  "version": "2.4.28",
-  "description": "AMT mining marketplace backend (application ledger)",
+  "name": "amt-backend",
+  "version": "2.5.1-mainnet",
+  "description": "AMT mining marketplace backend (application ledger + Testnet A2U)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node --unhandled-rejections=warn server.js"
   },
   "engines": {
     "node": ">=18"
@@ -12,6 +12,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.0",
-    "pg": "^8.13.0"
+    "pg": "^8.13.0",
+    "pi-backend": "^0.1.2"
   }
 }
