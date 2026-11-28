@@ -1,5 +1,14 @@
 "use strict";
 
+/* AMT_NO_CRASH_GUARD — Railway must stay up even if Neon sleeps */
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandledRejection:", reason && reason.stack ? reason.stack : reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("uncaughtException:", err && err.stack ? err.stack : err);
+});
+
+
 /*
 ============================================================
 ALBERTO MARKETPLACE TOKEN (AMT)
@@ -2401,9 +2410,9 @@ app.post(
   "/api/onchain/deposit-claim",
   requireAuth,
   async (req, res) => {
-    const client = await pool.connect();
-
+    let client;
     try {
+      client = await pool.connect();
       await ensureOnchainDepositTable();
 
       if (!AMT_ONCHAIN_TREASURY) {
@@ -2545,7 +2554,7 @@ app.post(
         error: "Unable to claim deposit."
       });
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -2795,7 +2804,7 @@ async function performAmtTransfer(
     throw error;
 
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 }
 
@@ -3471,7 +3480,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -3899,7 +3908,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -4001,8 +4010,9 @@ app.get("/api/daily/status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/daily/claim", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureDailyRewardTable();
     await client.query("BEGIN");
     await client.query(`SELECT id FROM members WHERE id = $1 FOR UPDATE`, [req.member.id]);
@@ -4091,7 +4101,7 @@ app.post("/api/daily/claim", requireAuth, async (req, res) => {
       error: "Unable to claim daily reward. " + (e.message || "")
     });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -4478,7 +4488,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -4686,7 +4696,7 @@ app.post(
         throw error;
 
       } finally {
-        client.release();
+        if (client) try { client.release(); } catch (_r) {}
       }
 
     } catch (error) {
@@ -4951,7 +4961,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -5528,7 +5538,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -5758,7 +5768,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -7883,8 +7893,11 @@ app.post("/api/pets/buy", requireAuth, async (req, res) => {
     return res.status(404).json({ ok: false, error: "Pet not found." });
   }
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     await client.query(
@@ -7973,7 +7986,7 @@ app.post("/api/pets/buy", requireAuth, async (req, res) => {
       error: "Unable to buy pet. " + (e.message || "Server error")
     });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8003,8 +8016,9 @@ app.get("/api/pets/starter-status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/pets/claim-starter", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     await client.query(`SELECT id FROM members WHERE id = $1 FOR UPDATE`, [
@@ -8086,7 +8100,7 @@ await client.query("COMMIT");
       error: "Unable to claim starter. " + (e.message || "")
     });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8110,8 +8124,11 @@ app.post("/api/pets/energy-pack", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -8162,7 +8179,7 @@ app.post("/api/pets/energy-pack", requireAuth, async (req, res) => {
       error: "Pack failed. " + (e.message || "")
     });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8205,8 +8222,9 @@ app.post("/api/pets/care-all", requireAuth, async (req, res) => {
   if (!["feed", "water", "play", "both"].includes(action)) {
     return res.status(400).json({ ok: false, error: "action must be feed, water, play, or both." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const petsR = await client.query(
@@ -8325,7 +8343,7 @@ app.post("/api/pets/care-all", requireAuth, async (req, res) => {
     console.error("CARE ALL:", e);
     res.status(500).json({ ok: false, error: e.message || "Care all failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8349,8 +8367,11 @@ app.post("/api/pets/care", requireAuth, async (req, res) => {
     ? (action === "play" ? 12 : 18)
     : (hours === 4 ? 45 : hours === 12 ? 90 : 160);
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -8441,7 +8462,7 @@ app.post("/api/pets/care", requireAuth, async (req, res) => {
     console.error("CARE ERROR:", e);
     res.status(500).json({ ok: false, error: "Care failed. " + (e.message || "") });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8462,8 +8483,9 @@ app.post("/api/pets/train", requireAuth, async (req, res) => {
 
   const cost = hours === 0 ? 0.1 : (hours === 8 ? 0.4 : hours === 12 ? 0.7 : 1.2);
   const xpGain = hours === 0 ? 28 : (hours === 8 ? 70 : hours === 12 ? 110 : 200);
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -8557,7 +8579,7 @@ app.post("/api/pets/train", requireAuth, async (req, res) => {
     console.error("TRAIN ERROR:", e);
     res.status(500).json({ ok: false, error: "Train failed. " + (e.message || "") });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8569,8 +8591,9 @@ app.post("/api/pets/breed", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "Two different owned pet IDs required." });
   }
   const cost = 1.0;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
     const pets = await client.query(
       `SELECT * FROM owned_pets WHERE id IN ($1,$2) AND member_id = $3 FOR UPDATE`,
@@ -8608,7 +8631,7 @@ app.post("/api/pets/breed", requireAuth, async (req, res) => {
     console.error("BREED ERROR:", e);
     res.status(500).json({ ok: false, error: "Breeding failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8630,8 +8653,11 @@ app.post("/api/pets/hatch", requireAuth, async (req, res) => {
   const eggId = Number(req.body?.eggId);
   if (!Number.isInteger(eggId)) return res.status(400).json({ ok: false, error: "eggId required." });
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await client.query("BEGIN");
     const eggRes = await client.query(
       `SELECT * FROM pet_eggs WHERE id = $1 AND member_id = $2 FOR UPDATE`,
@@ -8740,7 +8766,7 @@ if (!ins.rows.length) {
       error: "Hatch failed. " + (e.message || "")
     });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8751,8 +8777,9 @@ app.post("/api/pets/list", requireAuth, async (req, res) => {
   if (!Number.isInteger(ownedId) || !(price > 0)) {
     return res.status(400).json({ ok: false, error: "ownedPetId and priceAmt required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
     const pet = await client.query(
       `SELECT * FROM owned_pets WHERE id = $1 AND member_id = $2 FOR UPDATE`,
@@ -8778,7 +8805,7 @@ app.post("/api/pets/list", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: "List failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8794,8 +8821,9 @@ app.post("/api/pets/update-listing-price", requireAuth, async (req, res) => {
   if (!(price > 0)) {
     return res.status(400).json({ ok: false, error: "Valid priceAmt required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -8826,7 +8854,7 @@ app.post("/api/pets/update-listing-price", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: "Update price failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8836,8 +8864,9 @@ app.post("/api/pets/cancel-listing", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedId) || ownedId < 1) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -8865,7 +8894,7 @@ app.post("/api/pets/cancel-listing", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: "Cancel sell failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8876,8 +8905,9 @@ app.post("/api/pets/list-egg", requireAuth, async (req, res) => {
   if (!Number.isInteger(eggId) || !(price > 0)) {
     return res.status(400).json({ ok: false, error: "eggId and priceAmt required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const egg = await client.query(
@@ -8912,7 +8942,7 @@ app.post("/api/pets/list-egg", requireAuth, async (req, res) => {
     console.error("LIST EGG:", e);
     res.status(500).json({ ok: false, error: "List egg failed. " + (e.message || "") });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8922,8 +8952,9 @@ app.post("/api/pets/cancel-egg-listing", requireAuth, async (req, res) => {
   if (!Number.isInteger(eggId)) {
     return res.status(400).json({ ok: false, error: "eggId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
     const egg = await client.query(
       `SELECT * FROM pet_eggs WHERE id = $1 AND member_id = $2 FOR UPDATE`,
@@ -8947,7 +8978,7 @@ app.post("/api/pets/cancel-egg-listing", requireAuth, async (req, res) => {
     } catch {}
     res.status(500).json({ ok: false, error: "Cancel failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -8957,8 +8988,9 @@ app.post("/api/pets/buy-egg-listing", requireAuth, async (req, res) => {
   if (!Number.isInteger(listingId)) {
     return res.status(400).json({ ok: false, error: "listingId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const listing = await client.query(
@@ -9045,7 +9077,7 @@ app.post("/api/pets/buy-egg-listing", requireAuth, async (req, res) => {
     console.error("BUY EGG:", e);
     res.status(500).json({ ok: false, error: "Escrow egg buy failed. " + (e.message || "") });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -9144,8 +9176,9 @@ app.post("/api/pets/trade/create", requireAuth, async (req, res) => {
   if (!(priceAmt > 0)) {
     return res.status(400).json({ ok: false, error: "priceAmt must be > 0." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTradeTables();
     await ensurePetTables();
     await client.query("BEGIN");
@@ -9199,7 +9232,7 @@ app.post("/api/pets/trade/create", requireAuth, async (req, res) => {
     console.error("TRADE CREATE:", e);
     res.status(500).json({ ok: false, error: e.message || "Trade create failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -9230,8 +9263,9 @@ app.post("/api/pets/trade/accept", requireAuth, async (req, res) => {
   if (!Number.isFinite(tradeId) || tradeId < 1) {
     return res.status(400).json({ ok: false, error: "tradeId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTradeTables();
     await ensurePetTables();
     await client.query("BEGIN");
@@ -9303,7 +9337,7 @@ app.post("/api/pets/trade/accept", requireAuth, async (req, res) => {
     console.error("TRADE ACCEPT:", e);
     res.status(500).json({ ok: false, error: e.message || "Trade accept failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -9334,8 +9368,11 @@ app.post("/api/pets/buy-listing", requireAuth, async (req, res) => {
   const listingId = Number(req.body?.listingId);
   if (!Number.isInteger(listingId)) return res.status(400).json({ ok: false, error: "listingId required." });
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const listing = await client.query(
@@ -9436,7 +9473,7 @@ app.post("/api/pets/buy-listing", requireAuth, async (req, res) => {
     console.error("BUY LISTING ERROR:", e);
     res.status(500).json({ ok: false, error: "Escrow purchase failed. " + (e.message || "") });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -9669,8 +9706,11 @@ app.post("/api/pets/battle", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await ensureArenaTables();
 
@@ -9870,7 +9910,7 @@ app.post("/api/pets/battle", requireAuth, async (req, res) => {
     console.error("PET BATTLE ERROR:", error);
     res.status(500).json({ ok: false, error: "Battle failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10038,8 +10078,9 @@ app.post("/api/pets/arena/challenge", requireAuth, async (req, res) => {
       error: "ownedPetId and arenaId required."
     });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await ensureArenaTables();
 
@@ -10176,7 +10217,7 @@ app.post("/api/pets/arena/challenge", requireAuth, async (req, res) => {
     console.error("PVP CHALLENGE:", e);
     res.status(500).json({ ok: false, error: "PvP battle failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10436,8 +10477,9 @@ app.post("/api/pets/star-upgrade", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedId) || ownedId < 1) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await ensureGearTables();
     await client.query("BEGIN");
@@ -10518,7 +10560,7 @@ app.post("/api/pets/star-upgrade", requireAuth, async (req, res) => {
     if (code >= 500) console.error("STAR UP:", e);
     res.status(code).json({ ok: false, error: e.message || "Star upgrade failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10545,8 +10587,9 @@ app.post("/api/pets/rescue", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
   const cost = 1.0;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -10586,7 +10629,7 @@ app.post("/api/pets/rescue", requireAuth, async (req, res) => {
     console.error("RESCUE:", e);
     res.status(500).json({ ok: false, error: "Rescue failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10595,8 +10638,9 @@ app.post("/api/pets/claim-session", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedId) || ownedId < 1) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -10663,7 +10707,7 @@ app.post("/api/pets/claim-session", requireAuth, async (req, res) => {
     console.error("CLAIM SESSION:", e);
     res.status(500).json({ ok: false, error: "Claim failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10673,8 +10717,9 @@ app.post("/api/pets/cancel-session", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedId) || ownedId < 1) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await client.query("BEGIN");
     const pet = await client.query(
@@ -10705,7 +10750,7 @@ app.post("/api/pets/cancel-session", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: "Cancel failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10772,8 +10817,11 @@ app.post("/api/pets/squad/set", requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: "Duplicate pets in squad." });
   }
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await ensureSquadTables();
     const owned = await client.query(
@@ -10796,7 +10844,7 @@ app.post("/api/pets/squad/set", requireAuth, async (req, res) => {
     console.error("SQUAD SET:", e);
     res.status(500).json({ ok: false, error: "Could not save squad." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -10870,8 +10918,9 @@ app.post("/api/pets/boss/fight", requireAuth, async (req, res) => {
   if (!Number.isInteger(ownedId)) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     await ensureBossTable();
     const boss = getTodayBoss();
@@ -11000,7 +11049,7 @@ app.post("/api/pets/boss/fight", requireAuth, async (req, res) => {
     console.error("BOSS FIGHT:", e);
     res.status(500).json({ ok: false, error: "Boss fight failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11009,8 +11058,11 @@ app.post("/api/pets/squad/battle", requireAuth, async (req, res) => {
   const tierKey = pickTier(req.body?.tier, 15);
   const tier = BATTLE_TIERS[tierKey] || BATTLE_TIERS.hunter;
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensurePetTables();
     await ensureSquadTables();
     await ensureArenaTables();
@@ -11150,7 +11202,7 @@ app.post("/api/pets/squad/battle", requireAuth, async (req, res) => {
     console.error("SQUAD BATTLE:", e);
     res.status(500).json({ ok: false, error: "Squad battle failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11265,8 +11317,9 @@ app.post("/api/pets/grind/deploy", requireAuth, async (req, res) => {
   if (!ownedPetId || !zone || !dur) {
     return res.status(400).json({ ok: false, error: "Pick pet, zone, and duration (1/4/8/24h)." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGrindTables();
     await client.query("BEGIN");
     const petR = await client.query(
@@ -11327,15 +11380,16 @@ app.post("/api/pets/grind/deploy", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: e.message || "Deploy failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
 app.post("/api/pets/grind/claim", requireAuth, async (req, res) => {
   const grindId = Number(req.body?.grindId);
   if (!grindId) return res.status(400).json({ ok: false, error: "Missing grindId." });
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGrindTables();
     await client.query("BEGIN");
     const gR = await client.query(
@@ -11464,7 +11518,7 @@ app.post("/api/pets/grind/claim", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: e.message || "Claim failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11516,8 +11570,9 @@ app.post("/api/pets/story/play", requireAuth, async (req, res) => {
   if (!Number.isInteger(ownedId)) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensurePetTables();
     const petRes = await client.query(
       `SELECT * FROM owned_pets WHERE id = $1 AND member_id = $2`,
@@ -11657,7 +11712,7 @@ app.post("/api/pets/story/play", requireAuth, async (req, res) => {
     console.error("STORY PLAY:", e);
     res.status(500).json({ ok: false, error: "Story battle failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11715,8 +11770,9 @@ app.post("/api/gear/buy", requireAuth, async (req, res) => {
   const gearId = String(req.body?.gearId || "").trim();
   const g = getGearById(gearId);
   if (!g) return res.status(404).json({ ok: false, error: "Gear not found." });
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGearTables();
     await client.query("BEGIN");
     const bal = await getBalance(req.member.id, client);
@@ -11744,7 +11800,7 @@ app.post("/api/gear/buy", requireAuth, async (req, res) => {
     console.error("GEAR BUY:", e);
     res.status(500).json({ ok: false, error: "Purchase failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11788,8 +11844,9 @@ app.post("/api/gear/equip", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedId) || ownedId < 1 || !g) {
     return res.status(400).json({ ok: false, error: "ownedPetId and gearId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGearTables();
     const pet = await client.query(
       `SELECT id FROM owned_pets WHERE id = $1 AND member_id = $2`,
@@ -11824,7 +11881,7 @@ app.post("/api/gear/equip", requireAuth, async (req, res) => {
     console.error("GEAR EQUIP:", e);
     res.status(500).json({ ok: false, error: "Equip failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11876,8 +11933,9 @@ app.post("/api/gear/buy-material", requireAuth, async (req, res) => {
   const m = getMaterial(materialId);
   if (!m) return res.status(400).json({ ok: false, error: "Unknown material." });
   const cost = Math.round(m.priceAmt * qty * 100) / 100;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGearTables();
     await client.query("BEGIN");
     const bal = await getBalance(req.member.id, client);
@@ -11896,7 +11954,7 @@ app.post("/api/gear/buy-material", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(500).json({ ok: false, error: e.message || "Buy failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -11910,8 +11968,11 @@ app.post("/api/gear/apply-to-item", requireAuth, async (req, res) => {
   if (!m) return res.status(400).json({ ok: false, error: "Unknown material." });
   if (!g) return res.status(400).json({ ok: false, error: "Unknown gear." });
 
-  const client = await pool.connect();
+  let client;
+
   try {
+
+    client = await pool.connect();
     await ensureGearTables();
     await ensurePetTables();
     await client.query("BEGIN");
@@ -12034,7 +12095,7 @@ app.post("/api/gear/apply-to-item", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(e.status || 500).json({ ok: false, error: e.message || "Apply failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -12045,8 +12106,9 @@ app.post("/api/gear/upgrade", requireAuth, async (req, res) => {
   if (!Number.isFinite(ownedPetId)) {
     return res.status(400).json({ ok: false, error: "ownedPetId required." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGearTables();
     await client.query("BEGIN");
     const own = await client.query(
@@ -12100,7 +12162,7 @@ app.post("/api/gear/upgrade", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(e.status || 500).json({ ok: false, error: e.message || "Upgrade failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -12113,8 +12175,9 @@ app.post("/api/gear/socket", requireAuth, async (req, res) => {
   if (!m || m.kind !== "gem") {
     return res.status(400).json({ ok: false, error: "Pick a gem material." });
   }
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureGearTables();
     await client.query("BEGIN");
     const own = await client.query(
@@ -12155,7 +12218,7 @@ app.post("/api/gear/socket", requireAuth, async (req, res) => {
     try { await client.query("ROLLBACK"); } catch {}
     res.status(e.status || 500).json({ ok: false, error: e.message || "Socket failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -12778,7 +12841,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -13420,7 +13483,7 @@ app.post(
         });
 
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   }
 );
@@ -13762,8 +13825,9 @@ app.get("/api/spin/status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/spin/claim", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureSpinTable();
     await client.query("BEGIN");
     await client.query(`SELECT id FROM members WHERE id = $1 FOR UPDATE`, [req.member.id]);
@@ -13871,7 +13935,7 @@ app.post("/api/spin/claim", requireAuth, async (req, res) => {
     console.error("SPIN CLAIM:", e);
     res.status(500).json({ ok: false, error: e.message || "Spin failed." });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -14476,8 +14540,9 @@ app.post("/api/missions/claim", requireAuth, async (req, res) => {
 });
 
 app.post("/api/missions/claim-bonus", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureDailyGoalsTable();
     const today = utcDateString();
     await client.query("BEGIN");
@@ -14527,7 +14592,7 @@ app.post("/api/missions/claim-bonus", requireAuth, async (req, res) => {
     console.error("GOAL BONUS:", e);
     res.status(500).json({ ok: false, error: e.message || "bonus failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -14563,8 +14628,9 @@ app.get("/api/chest/status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/chest/open", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureDailyGoalsTable();
     const today = utcDateString();
     const secret = isSecretRewardDay();
@@ -14636,7 +14702,7 @@ app.post("/api/chest/open", requireAuth, async (req, res) => {
 
     res.status(500).json({ ok: false, error: e.message || "open failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -14672,8 +14738,9 @@ app.get("/api/dungeon/status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/dungeon/start", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureDailyGoalsTable();
     const petId = Number(req.body?.petId);
     const durationKey = String(req.body?.duration || "1h");
@@ -14747,13 +14814,14 @@ app.post("/api/dungeon/start", requireAuth, async (req, res) => {
     console.error("DUNGEON START:", e);
     res.status(500).json({ ok: false, error: e.message || "start failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
 app.post("/api/dungeon/claim", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureDailyGoalsTable();
     const runId = Number(req.body?.runId);
     if (!runId) return res.status(400).json({ ok: false, error: "runId required" });
@@ -14851,7 +14919,7 @@ app.post("/api/dungeon/claim", requireAuth, async (req, res) => {
     console.error("DUNGEON CLAIM:", e);
     res.status(500).json({ ok: false, error: e.message || "claim failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -15005,8 +15073,11 @@ async function warSoftResetAndRefundOnce() {
        HAVING COALESCE(SUM(ABS(amount)),0) > 0`
     );
 
-    const client = await pool.connect();
+    let client;
+
     try {
+
+      client = await pool.connect();
       await client.query("BEGIN");
       // Marker so we never double-refund
       await client.query(
@@ -15068,7 +15139,7 @@ async function warSoftResetAndRefundOnce() {
       try { await client.query("ROLLBACK"); } catch (_) {}
       console.error("WAR soft reset failed:", e.message || e);
     } finally {
-      client.release();
+      if (client) try { client.release(); } catch (_r) {}
     }
   } catch (e) {
     console.error("WAR soft reset outer:", e.message || e);
@@ -15223,8 +15294,9 @@ app.get("/api/war/status", requireAuth, async (req, res) => {
 });
 
 app.post("/api/war/upgrade", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureWarTables();
     await client.query("BEGIN");
     await client.query(`SELECT id FROM members WHERE id = $1 FOR UPDATE`, [req.member.id]);
@@ -15264,7 +15336,7 @@ app.post("/api/war/upgrade", requireAuth, async (req, res) => {
     console.error("WAR UPGRADE:", e);
     res.status(500).json({ ok: false, error: e.message || "upgrade failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -15336,8 +15408,9 @@ app.get("/api/war/targets", requireAuth, async (req, res) => {
 });
 
 app.post("/api/war/raid", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureWarTables();
     const targetId = Number(req.body?.targetId);
     if (!targetId || targetId === Number(req.member.id)) {
@@ -15563,7 +15636,7 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
     console.error("WAR RAID:", e);
     res.status(500).json({ ok: false, error: e.message || "raid failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -15946,8 +16019,9 @@ app.post("/api/war/train", requireAuth, async (req, res) => {
 });
 
 app.post("/api/war/repair", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureWarTables();
     const cost = 0.2;
     await client.query("BEGIN");
@@ -15984,7 +16058,7 @@ app.post("/api/war/repair", requireAuth, async (req, res) => {
     console.error("WAR REPAIR:", e);
     res.status(500).json({ ok: false, error: e.message || "repair failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -16116,8 +16190,9 @@ app.get("/api/alliance/list", requireAuth, async (req, res) => {
 });
 
 app.post("/api/alliance/create", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureAllianceTables();
     let name = String(req.body?.name || "").trim().slice(0, 24);
     let tag = String(req.body?.tag || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
@@ -16161,13 +16236,14 @@ app.post("/api/alliance/create", requireAuth, async (req, res) => {
     console.error("ALLIANCE CREATE:", e);
     res.status(500).json({ ok: false, error: e.message || "create failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
 app.post("/api/alliance/join", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureAllianceTables();
     const allianceId = Number(req.body?.allianceId);
     if (!allianceId) return res.status(400).json({ ok: false, error: "Pick an alliance." });
@@ -16214,13 +16290,14 @@ app.post("/api/alliance/join", requireAuth, async (req, res) => {
     console.error("ALLIANCE JOIN:", e);
     res.status(500).json({ ok: false, error: e.message || "join failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
 app.post("/api/alliance/leave", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureAllianceTables();
     await client.query("BEGIN");
     const mine = await client.query(
@@ -16270,13 +16347,14 @@ app.post("/api/alliance/leave", requireAuth, async (req, res) => {
     console.error("ALLIANCE LEAVE:", e);
     res.status(500).json({ ok: false, error: e.message || "leave failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
 app.post("/api/alliance/donate", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureAllianceTables();
     const gold = Math.max(0, Math.floor(Number(req.body?.gold) || 0));
     const elixir = Math.max(0, Math.floor(Number(req.body?.elixir) || 0));
@@ -16328,7 +16406,7 @@ app.post("/api/alliance/donate", requireAuth, async (req, res) => {
     console.error("ALLIANCE DONATE:", e);
     res.status(500).json({ ok: false, error: e.message || "donate failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
@@ -16517,8 +16595,9 @@ app.post("/api/profile/amt-frame", requireAuth, async (req, res) => {
 });
 
 app.post("/api/badge/claim", requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await ensureBadgeTables();
     // Require confirmed AMT FRAME avatar (not plain photo)
     await ensureAmtAvatarColumn();
@@ -16615,7 +16694,7 @@ app.post("/api/badge/claim", requireAuth, async (req, res) => {
     console.error("BADGE CLAIM:", e);
     res.status(500).json({ ok: false, error: e.message || "claim failed" });
   } finally {
-    client.release();
+    if (client) try { client.release(); } catch (_r) {}
   }
 });
 
