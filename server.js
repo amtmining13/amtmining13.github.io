@@ -15523,22 +15523,31 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
     }
 
     const vault = Number(defO.fort_vault) || 0;
-    const stealG = win ? Math.max(0, Math.floor(goldLoot * 0.35) - vault * 5) : 0;
-    const stealE = win ? Math.max(0, Math.floor(elixirLoot * 0.35) - vault * 4) : 0;
-    // Dev outpost reflex skill (username utoy0913): reflect damage + reduce trophy loss
+    let stealG = win ? Math.max(0, Math.floor(goldLoot * 0.35) - vault * 5) : 0;
+    let stealE = win ? Math.max(0, Math.floor(elixirLoot * 0.35) - vault * 4) : 0;
+    // Dev outpost REFLEX (utoy0913): hard counter farming while BC
     const defUname = String(tgtMem.rows[0].username || "").trim().toLowerCase();
     const isDevOutpost = defUname === "utoy0913";
     let reflexDmg = 0;
     let reflexNote = "";
     if (isDevOutpost) {
-      reflexDmg = Math.max(8, Math.floor(damage * 0.45) + Math.floor(Math.random() * 10));
+      // Strong HP reflect — hurts the attacker base
+      reflexDmg = Math.max(25, Math.floor(damage * 0.85) + 15 + Math.floor(Math.random() * 15));
+      // Dev almost never loses trophies; attackers cannot farm trophies here
+      defTrophy = 0;
       if (win) {
-        defTrophy = Math.max(-2, defTrophy + 3); // less trophy loss when hit
+        atkTrophy = -Math.max(8, Math.abs(Number(atkTrophy) || 0) + 6); // always lose trophies
       } else {
-        defTrophy = defTrophy + 2;
+        atkTrophy = -Math.max(5, Math.abs(Number(atkTrophy) || 0) + 3);
       }
-      atkTrophy = atkTrophy - 4; // attacker pays extra trophy
-      reflexNote = " · DEV REFLEX +" + reflexDmg + " dmg back";
+      // No resource steal from dev vault
+      // (stealG/stealE zeroed below)
+      reflexNote = " · ⚡ DEV REFLEX " + reflexDmg + " dmg · no trophy farm";
+      stealG = 0;
+      stealE = 0;
+      goldLoot = Math.min(goldLoot, 5);
+      elixirLoot = Math.min(elixirLoot, 5);
+      loot = Math.min(loot, 1);
     }
     await client.query(
       `UPDATE war_outposts SET hp = $1, trophy = GREATEST(0, trophy + $2),
@@ -15549,11 +15558,23 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
       [newHp, defTrophy, stealG, stealE, win, targetId]
     );
     if (isDevOutpost && reflexDmg > 0) {
+      // HP reflect only here — trophy applied in main attacker update (no double-count)
       await client.query(
-        `UPDATE war_outposts SET hp = GREATEST(15, hp - $1), updated_at = NOW()
+        `UPDATE war_outposts SET hp = GREATEST(10, hp - $1), updated_at = NOW()
          WHERE member_id = $2`,
         [reflexDmg, req.member.id]
       );
+      // 30 min auto-shield on dev base after raid (anti-farm while BC)
+      try {
+        await client.query(
+          `UPDATE war_outposts SET shield_until = GREATEST(COALESCE(shield_until, NOW()), NOW() + INTERVAL '30 minutes'),
+            updated_at = NOW()
+           WHERE member_id = $1`,
+          [targetId]
+        );
+      } catch (shErr) {
+        console.warn("dev shield:", shErr && shErr.message);
+      }
     }
     // Hero XP on every raid; more on win
     let hx = Number(myO.hero_xp) || 0;
@@ -15619,13 +15640,14 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
       elixirLoot,
       armyPower: warArmyPower(myO),
       skillUsed: skill.name,
-      skillIcon: skill.icon,
+      skillIcon: skill.ico,
       heroLevel: hl,
       winStreak: streak,
       trophyDelta: atkTrophy,
       targetUsername: tgtMem.rows[0].username,
       balance,
       outpost: warOutpostPublic(myAfter),
+      reflex: !!isDevOutpost,
       reflexDamage: reflexDmg || 0,
       message: win
         ? ("Victory vs @" + (tgtMem.rows[0].username || "miner") + " · +" + loot + " AMT · +" + goldLoot + " Gold · Trophy " + (atkTrophy >= 0 ? "+" : "") + atkTrophy + (reflexNote || ""))
