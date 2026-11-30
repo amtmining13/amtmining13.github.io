@@ -1356,15 +1356,19 @@ animation:ecosystemBlink 1s ease-in-out infinite;
 
 
 
-/* AMT Mine Run */
-.minerun-stage{position:relative;width:100%;max-width:340px;height:340px;margin:12px auto;border-radius:20px;background:radial-gradient(circle at 50% 20%,#2a1840,#0c0614 70%);border:2px solid #5b3a8c;overflow:hidden;touch-action:manipulation}
-.minerun-hud{display:flex;justify-content:space-between;gap:8px;max-width:340px;margin:0 auto 8px;font-size:12px;font-weight:800;color:#ffd64e}
-.minerun-ore{position:absolute;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:28px;cursor:pointer;user-select:none;box-shadow:0 4px 14px rgba(0,0,0,.45);animation:mrPop .25s ease-out}
-.minerun-ore.gold{background:radial-gradient(circle at 30% 30%,#ffe566,#c9970a);border:3px solid #fff3a0}
-.minerun-ore.crystal{background:radial-gradient(circle at 30% 30%,#b8f0ff,#3d7dff);border:3px solid #d0f0ff}
-.minerun-ore.bomb{background:radial-gradient(circle at 30% 30%,#ff8a8a,#8b1010);border:3px solid #ffb0b0}
+/* AMT Mine Run — compact like Tetris */
+.minerun-wrap{max-width:340px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box}
+.minerun-stage{position:relative;width:200px;height:240px;margin:8px auto;border-radius:14px;background:#05030c;border:3px solid #7c3aed;overflow:hidden;touch-action:manipulation;box-shadow:0 0 20px rgba(124,58,237,.25)}
+.minerun-hud{display:flex;justify-content:space-between;gap:6px;width:200px;margin:0 auto 6px;font-size:11px;font-weight:800;color:#ffd64e;text-shadow:0 1px 3px #000}
+.minerun-ore{position:absolute;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:22px;cursor:pointer;user-select:none;box-shadow:0 3px 10px rgba(0,0,0,.5);animation:mrPop .2s ease-out;border:0;padding:0}
+.minerun-ore.gold{background:radial-gradient(circle at 30% 30%,#ffe566,#c9970a);border:2px solid #fff3a0}
+.minerun-ore.crystal{background:radial-gradient(circle at 30% 30%,#b8f0ff,#3d7dff);border:2px solid #d0f0ff}
+.minerun-ore.bomb{background:radial-gradient(circle at 30% 30%,#ff8a8a,#8b1010);border:2px solid #ffb0b0}
 @keyframes mrPop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
-.minerun-msg{text-align:center;min-height:22px;font-weight:800;color:#ffd64e;font-size:14px;margin-top:8px}
+.minerun-msg{text-align:center;min-height:20px;font-weight:800;color:#ffd64e;font-size:12px;margin:6px 0}
+.minerun-dock{background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4);border-radius:14px;padding:10px;margin-top:8px}
+.minerun-dock .primary,.minerun-dock .secondary{width:100%;margin:0 0 8px;padding:12px!important;font-weight:800!important;border-radius:12px!important}
+.minerun-dock .secondary{margin-bottom:0}
 
 </style>
 </head>
@@ -3021,23 +3025,24 @@ SELECT 180D
 
 
 <section id="mineRunSection" class="section">
-  <div style="position:relative;text-align:center;padding:8px 0 4px">
-    <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
-    <div style="font-size:15px;font-weight:800;color:#ffd64e">⛏️ AMT MINE RUN</div>
-    <div class="muted" style="font-size:11px;margin-top:4px">Tap ore · avoid bombs · <span id="mrPlaysLeft">5</span> runs/day</div>
+  <div class="minerun-wrap">
+    <div style="text-align:center;position:relative;margin-bottom:6px">
+      <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
+      <div style="font-size:15px;font-weight:800;color:#ffd64e">⛏️ AMT MINE RUN</div>
+      <div class="muted" style="font-size:10px">Tap ore · avoid bombs · <span id="mrPlaysLeft">5</span>/day · in-app AMT</div>
+    </div>
+    <div class="minerun-hud">
+      <span>⏱ <b id="mrTime">30</b>s</span>
+      <span>💎 <b id="mrScore">0</b></span>
+      <span>❤️ <b id="mrLives">3</b></span>
+    </div>
+    <div class="minerun-stage" id="mrStage"></div>
+    <div class="minerun-msg" id="mrMsg">Tap START · gold & crystal = points · bomb = −life</div>
+    <div class="minerun-dock">
+      <button type="button" class="primary" id="mrStartBtn" onclick="mineRunStart()">▶ START RUN</button>
+      <button type="button" class="secondary" onclick="mineRunClaim()">🎁 CLAIM AMT (score 15+)</button>
+    </div>
   </div>
-  <div class="minerun-hud">
-    <span>⏱ <b id="mrTime">30</b>s</span>
-    <span>💎 <b id="mrScore">0</b></span>
-    <span>❤️ <b id="mrLives">3</b></span>
-  </div>
-  <div class="minerun-stage" id="mrStage"></div>
-  <div class="minerun-msg" id="mrMsg">Tap START · gold & crystal = points · bomb = −life</div>
-  <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px">
-    <button type="button" class="primary" id="mrStartBtn" onclick="mineRunStart()">▶️ START RUN</button>
-    <button type="button" class="secondary" onclick="mineRunClaim()">🎁 CLAIM AMT</button>
-  </div>
-  <div class="muted" style="text-align:center;font-size:11px;margin-top:10px">In-app AMT only · score 15+ to claim · max 5/day</div>
 </section>
 
 <section id="tetrisSection" class="section">
