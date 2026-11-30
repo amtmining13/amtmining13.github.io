@@ -16857,100 +16857,97 @@ app.get("/api/tetris/leaderboard", requireAuth, async (req, res) => {
 
     
 
+
+
 /* =========================================================
-   AMT WORD PUZZLE — daily mini-game (in-app AMT only)
+   AMT MINE RUN — daily mini-game (in-app AMT only)
 ========================================================= */
-async function ensureWordTables() {
+async function ensureMineRunTables() {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS word_puzzle_plays (
+    CREATE TABLE IF NOT EXISTS minerun_plays (
       id BIGSERIAL PRIMARY KEY,
       member_id BIGINT NOT NULL,
       play_date DATE NOT NULL DEFAULT (CURRENT_DATE),
-      words_found INT NOT NULL DEFAULT 0,
-      theme TEXT,
+      score INT NOT NULL DEFAULT 0,
       reward NUMERIC(18,4) NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  await pool.query(`CREATE INDEX IF NOT EXISTS idx_word_plays_member_date ON word_puzzle_plays(member_id, play_date)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_minerun_member_date ON minerun_plays(member_id, play_date)`);
 }
+const MINERUN_DAILY_MAX = 5;
 
-const WORD_DAILY_MAX = 5;
-const WORD_REWARD_MIN = 5;
-const WORD_REWARD_MAX = 25;
-
-app.get("/api/word/status", requireAuth, async (req, res) => {
+app.get("/api/minerun/status", requireAuth, async (req, res) => {
   try {
-    await ensureWordTables();
+    await ensureMineRunTables();
     const r = await pool.query(
       `SELECT COUNT(*)::int AS c, COALESCE(SUM(reward),0)::float AS total
-       FROM word_puzzle_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
+       FROM minerun_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
       [req.member.id]
     );
     const used = Number(r.rows[0]?.c || 0);
     res.json({
       ok: true,
       playsUsed: used,
-      playsLeft: Math.max(0, WORD_DAILY_MAX - used),
-      maxPlays: WORD_DAILY_MAX,
+      playsLeft: Math.max(0, MINERUN_DAILY_MAX - used),
+      maxPlays: MINERUN_DAILY_MAX,
       earnedToday: Number(r.rows[0]?.total || 0)
     });
   } catch (e) {
-    console.error("WORD STATUS:", e);
+    console.error("MINERUN STATUS:", e);
     res.status(500).json({ ok: false, error: e.message || "status failed" });
   }
 });
 
-app.post("/api/word/complete", requireAuth, async (req, res) => {
+app.post("/api/minerun/complete", requireAuth, async (req, res) => {
   try {
-    await ensureWordTables();
-    const wordsFound = Math.max(0, Math.min(20, Math.floor(Number(req.body?.wordsFound) || 0)));
-    const theme = String(req.body?.theme || "MINING").slice(0, 40);
-    if (wordsFound < 3) {
-      return res.status(400).json({ ok: false, error: "Find at least 3 words to claim reward." });
+    await ensureMineRunTables();
+    const score = Math.max(0, Math.min(9999, Math.floor(Number(req.body?.score) || 0)));
+    if (score < 15) {
+      return res.status(400).json({ ok: false, error: "Score at least 15 to claim." });
     }
     const cnt = await pool.query(
-      `SELECT COUNT(*)::int AS c FROM word_puzzle_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
+      `SELECT COUNT(*)::int AS c FROM minerun_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
       [req.member.id]
     );
     const used = Number(cnt.rows[0]?.c || 0);
-    if (used >= WORD_DAILY_MAX) {
+    if (used >= MINERUN_DAILY_MAX) {
       return res.json({
         ok: true,
         rewardCredited: 0,
         playsLeft: 0,
-        message: "Daily Word Puzzle limit reached (" + WORD_DAILY_MAX + "/day)."
+        message: "Daily Mine Run limit reached (" + MINERUN_DAILY_MAX + "/day)."
       });
     }
-    // Reward scales with words found
-    let reward = WORD_REWARD_MIN + Math.min(WORD_REWARD_MAX - WORD_REWARD_MIN, (wordsFound - 3) * 4);
+    // 8–40 AMT by score
+    let reward = 8 + Math.min(32, Math.floor(score / 5));
     reward = Math.round(reward * 100) / 100;
-    const ref = "AMT-WORD-" + new Date().toISOString().slice(0, 10) + "-" + (used + 1) + "-M" + req.member.id;
+    const ref = "AMT-MINERUN-" + new Date().toISOString().slice(0, 10) + "-" + (used + 1) + "-M" + req.member.id;
     await pool.query(
-      `INSERT INTO word_puzzle_plays (member_id, words_found, theme, reward) VALUES ($1,$2,$3,$4)`,
-      [req.member.id, wordsFound, theme, reward]
+      `INSERT INTO minerun_plays (member_id, score, reward) VALUES ($1,$2,$3)`,
+      [req.member.id, score, reward]
     );
     try {
       await pool.query(
         `INSERT INTO amt_ledger (member_id, amount, type, reference)
-         VALUES ($1, $2, 'WORD_PUZZLE', $3)
+         VALUES ($1, $2, 'MINE_RUN', $3)
          ON CONFLICT (reference) DO NOTHING`,
         [req.member.id, reward, ref]
       );
     } catch (le) {
-      console.warn("WORD ledger:", le && le.message);
+      console.warn("MINERUN ledger:", le && le.message);
     }
     const bal = await getBalance(req.member.id);
     res.json({
       ok: true,
       rewardCredited: reward,
-      playsLeft: Math.max(0, WORD_DAILY_MAX - used - 1),
-      wordsFound,
+      playsLeft: Math.max(0, MINERUN_DAILY_MAX - used - 1),
+      score,
       balance: bal,
-      message: "+" + reward + " AMT Word Puzzle reward!"
+      message: "+" + reward + " AMT Mine Run!"
     });
   } catch (e) {
-    console.error("WORD COMPLETE:", e);
+    console.error("MINERUN COMPLETE:", e);
     res.status(500).json({ ok: false, error: e.message || "complete failed" });
   }
 });
