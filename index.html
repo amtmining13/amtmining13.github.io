@@ -1353,6 +1353,18 @@ animation:ecosystemBlink 1s ease-in-out infinite;
   text-align:center;line-height:1.25}
 .amt-vcard-note{text-align:center;font-size:10px;margin-top:8px;color:rgba(255,255,255,.4)}
 
+
+/* AMT Word Puzzle */
+.word-theme{display:inline-block;padding:6px 14px;border-radius:999px;background:linear-gradient(90deg,#5b2d9e,#2a6fd6);color:#fff;font-weight:800;font-size:13px;letter-spacing:.06em;margin:8px 0}
+.word-found{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;min-height:36px;margin:8px 0}
+.word-chip{padding:4px 10px;border-radius:8px;background:#1a1030;border:1px solid #6b4cff;color:#ffd64e;font-weight:800;font-size:12px}
+.word-build{min-height:40px;font-size:22px;font-weight:900;letter-spacing:.2em;color:#fff;text-align:center;margin:10px 0;padding:8px;border-radius:12px;background:#120a22;border:1px solid #3d2a66}
+.word-letters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.word-letter{width:44px;height:44px;border:0;border-radius:12px;font-size:18px;font-weight:900;color:#1a1030;background:linear-gradient(180deg,#ffe56a,#f0b429);box-shadow:0 4px 0 #b8860b;cursor:pointer}
+.word-letter.used{opacity:.35;transform:scale(.92)}
+.word-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.word-actions button{min-width:90px}
+
 </style>
 </head>
 
@@ -3004,6 +3016,32 @@ SELECT 180D
 </section>
 
 
+
+<section id="wordSection" class="section">
+  <div style="position:relative;text-align:center;padding:8px 0 4px">
+    <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
+    <div style="font-size:15px;font-weight:800;color:#ffd64e">🔤 AMT WORD PUZZLE</div>
+    <div class="muted" style="font-size:11px;margin-top:4px">Guess theme words · earn in-app AMT · <span id="wordPlaysLeft">5</span> plays/day</div>
+  </div>
+  <div style="text-align:center">
+    <div class="word-theme" id="wordThemeLabel">MINING</div>
+    <div class="muted" style="font-size:11px">Found <b id="wordFoundCount">0</b> / <b id="wordTargetCount">6</b></div>
+    <div class="word-found" id="wordFoundList"></div>
+    <div class="word-build" id="wordBuild">—</div>
+    <div class="word-letters" id="wordLetters"></div>
+    <div class="word-actions">
+      <button type="button" class="secondary" onclick="wordDelete()">⌫ DEL</button>
+      <button type="button" class="secondary" onclick="wordClear()">CLEAR</button>
+      <button type="button" class="primary" onclick="wordSubmit()">SUBMIT</button>
+    </div>
+    <div class="word-actions" style="margin-top:12px">
+      <button type="button" class="primary" onclick="wordNewPuzzle()">🔄 NEW PUZZLE</button>
+      <button type="button" class="secondary" onclick="wordClaimReward()">🎁 CLAIM AMT</button>
+    </div>
+    <div class="muted" id="wordStatus" style="margin-top:10px;font-size:12px">Find 3+ words then CLAIM · max 5 claims/day</div>
+  </div>
+</section>
+
 <section id="tetrisSection" class="section">
   <div style="max-width:340px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box">
     <div style="text-align:center;position:relative;margin-bottom:8px">
@@ -3125,6 +3163,9 @@ Open Coixa to swap and add liquidity for on-chain AMT pairs. In-app mining AMT i
 
 <button class="nav-btn" data-section="tetrisSection" onclick="showSection('tetrisSection',this)">
 <span class="icon">🎮</span>Tetris
+</button>
+<button class="nav-btn" data-section="wordSection" onclick="showSection('wordSection',this)">
+<span class="icon">🔤</span>Words
 </button>
 <button class="nav-btn" data-section="warSection" onclick="showSection('warSection',this)">
 <span class="icon">⚔️</span>War
@@ -3363,6 +3404,9 @@ if(id==="stakingSection")loadStaking();
 if(id==="warSection"){loadWarStatus();loadWarTargets();try{loadAlliance();}catch(e){}}
 if(id==="tetrisSection"){
   try{tetrisEnsureInit();loadTetrisLeaderboard();}catch(e){}
+}
+if(id==="wordSection"){
+  try{wordOnOpen();}catch(e){}
   try{ if($("bottomNav")) $("bottomNav").classList.add("hidden"); }catch(e3){}
 } else {
   try{
@@ -3570,6 +3614,164 @@ document.addEventListener("DOMContentLoaded", function(){
     }
   }catch(e){}
 });
+
+
+/* ========== AMT Word Puzzle ========== */
+var WORD_THEMES = [
+  { name: "MINING", words: ["MINE","GOLD","ORE","DIG","CLAIM","RATE","POOL"] },
+  { name: "PETS", words: ["PET","EGG","CARE","TRAIN","BATTLE","FEED","STAR"] },
+  { name: "WAR BASE", words: ["RAID","BASE","WALL","TROPHY","ARMY","SHIELD"] },
+  { name: "PI ECO", words: ["PIONEER","WALLET","TOKEN","SWAP","STAKE","CHAIN"] },
+  { name: "LAKE", words: ["LAKE","DUCK","BAY","ROCK","SILT","FISH","BOAT"] }
+];
+var wordState = { theme: null, targets: [], found: [], letters: [], build: [], playsLeft: 5 };
+
+function wordShuffle(a){
+  var x = a.slice();
+  for(var i=x.length-1;i>0;i--){
+    var j = Math.floor(Math.random()*(i+1));
+    var t = x[i]; x[i]=x[j]; x[j]=t;
+  }
+  return x;
+}
+function wordOnOpen(){
+  wordLoadStatus();
+  if(!wordState.theme) wordNewPuzzle();
+  else wordRender();
+}
+async function wordLoadStatus(){
+  try{
+    var d = await api("/api/word/status");
+    wordState.playsLeft = d.playsLeft != null ? d.playsLeft : 5;
+    var el = $("wordPlaysLeft");
+    if(el) el.textContent = String(wordState.playsLeft);
+    var st = $("wordStatus");
+    if(st && d.earnedToday != null) st.textContent = "Plays left: "+wordState.playsLeft+" · Earned today: "+d.earnedToday+" AMT";
+  }catch(e){
+    console.warn("word status", e);
+  }
+}
+function wordNewPuzzle(){
+  var th = WORD_THEMES[Math.floor(Math.random()*WORD_THEMES.length)];
+  // pick 5-6 words
+  var pool = wordShuffle(th.words).slice(0, 6);
+  wordState.theme = th.name;
+  wordState.targets = pool.map(function(w){ return w.toUpperCase(); });
+  wordState.found = [];
+  wordState.build = [];
+  // letter bag from all target letters (unique-ish bag)
+  var bag = [];
+  wordState.targets.forEach(function(w){
+    for(var i=0;i<w.length;i++) bag.push(w[i]);
+  });
+  // limit bag size
+  bag = wordShuffle(bag).slice(0, Math.min(14, Math.max(10, bag.length)));
+  wordState.letters = bag.map(function(ch, idx){ return { ch: ch, used: false, id: idx }; });
+  wordRender();
+  var st = $("wordStatus");
+  if(st) st.textContent = "Theme: "+th.name+" · Find 3+ words then CLAIM AMT";
+}
+function wordRender(){
+  var tl = $("wordThemeLabel");
+  if(tl) tl.textContent = wordState.theme || "—";
+  var fc = $("wordFoundCount");
+  if(fc) fc.textContent = String(wordState.found.length);
+  var tc = $("wordTargetCount");
+  if(tc) tc.textContent = String(wordState.targets.length);
+  var fl = $("wordFoundList");
+  if(fl){
+    fl.innerHTML = wordState.found.map(function(w){
+      return '<span class="word-chip">'+w+'</span>';
+    }).join("") || '<span class="muted" style="font-size:11px">No words yet</span>';
+  }
+  var bd = $("wordBuild");
+  if(bd) bd.textContent = wordState.build.length ? wordState.build.join("") : "—";
+  var box = $("wordLetters");
+  if(box){
+    box.innerHTML = wordState.letters.map(function(L, i){
+      return '<button type="button" class="word-letter'+(L.used?" used":"")+'" data-i="'+i+'" onclick="wordTapLetter('+i+')">'+(L.ch)+'</button>';
+    }).join("");
+  }
+}
+function wordTapLetter(i){
+  var L = wordState.letters[i];
+  if(!L || L.used) return;
+  if(wordState.build.length >= 10) return;
+  L.used = true;
+  wordState.build.push(L.ch);
+  wordRender();
+}
+function wordDelete(){
+  if(!wordState.build.length) return;
+  var ch = wordState.build.pop();
+  // free one matching used letter
+  for(var i=wordState.letters.length-1;i>=0;i--){
+    if(wordState.letters[i].used && wordState.letters[i].ch === ch){
+      wordState.letters[i].used = false;
+      break;
+    }
+  }
+  wordRender();
+}
+function wordClear(){
+  wordState.build = [];
+  wordState.letters.forEach(function(L){ L.used = false; });
+  wordRender();
+}
+function wordSubmit(){
+  var w = wordState.build.join("").toUpperCase();
+  if(w.length < 3){
+    try{ showToast("Word too short", true); }catch(e){}
+    return;
+  }
+  if(wordState.found.indexOf(w) >= 0){
+    try{ showToast("Already found", true); }catch(e){}
+    wordClear();
+    return;
+  }
+  if(wordState.targets.indexOf(w) < 0){
+    try{ showToast("Not in theme list", true); }catch(e){}
+    wordClear();
+    return;
+  }
+  wordState.found.push(w);
+  wordClear();
+  wordRender();
+  try{ showToast("Found: "+w+" ✓"); }catch(e){}
+  if(wordState.found.length >= wordState.targets.length){
+    var st = $("wordStatus");
+    if(st) st.textContent = "All words found! Tap CLAIM AMT";
+    try{ showToast("Puzzle complete! Claim AMT"); }catch(e){}
+  }
+}
+async function wordClaimReward(){
+  if(wordState.found.length < 3){
+    try{ showToast("Find at least 3 words first", true); }catch(e){}
+    return;
+  }
+  try{
+    var d = await api("/api/word/complete", {
+      method: "POST",
+      body: JSON.stringify({
+        wordsFound: wordState.found.length,
+        theme: wordState.theme || "MINING"
+      })
+    });
+    var msg = d.message || ("+"+(d.rewardCredited||0)+" AMT");
+    try{ showToast(msg, !(d.rewardCredited > 0)); }catch(e){}
+    var st = $("wordStatus");
+    if(st) st.textContent = msg + " · Plays left: " + (d.playsLeft != null ? d.playsLeft : "?");
+    wordState.playsLeft = d.playsLeft != null ? d.playsLeft : wordState.playsLeft;
+    var el = $("wordPlaysLeft");
+    if(el) el.textContent = String(wordState.playsLeft);
+    if(d.rewardCredited > 0){
+      wordNewPuzzle();
+    }
+  }catch(e){
+    try{ showToast((e && e.message) || "Claim failed", true); }catch(e2){}
+  }
+}
+
 
 /* ========== Pi Ads (Rewarded + Interstitial) ========== */
 /* Pet payments: Testnet Pi only (sandbox:true). Not real Mainnet Pi. */
