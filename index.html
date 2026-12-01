@@ -1356,23 +1356,19 @@ animation:ecosystemBlink 1s ease-in-out infinite;
 
 
 
-
-
-/* AMT Pet Rush — compact */
-.petrush-wrap{max-width:340px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box}
-.petrush-stage{width:160px;height:200px;margin:8px auto;border-radius:14px;background:#05030c;border:3px solid #7c3aed;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;box-shadow:0 0 20px rgba(124,58,237,.25)}
-.petrush-pet{font-size:52px;line-height:1;filter:drop-shadow(0 4px 8px rgba(0,0,0,.5))}
-.petrush-need{font-size:13px;font-weight:800;color:#ffd64e;text-align:center;min-height:18px}
-.petrush-hud{display:flex;justify-content:space-between;width:160px;margin:0 auto 6px;font-size:11px;font-weight:800;color:#ffd64e;text-shadow:0 1px 3px #000}
-.petrush-msg{text-align:center;min-height:20px;font-weight:800;color:#ffd64e;font-size:12px;margin:6px 0}
-.petrush-dock{background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4);border-radius:14px;padding:10px;margin-top:8px}
-.petrush-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
-.petrush-actions button{padding:12px 6px;border:0;border-radius:12px;font-weight:800;font-size:12px;color:#fff;background:#2a1a44;cursor:pointer}
-.petrush-actions button:active{transform:scale(.96)}
-.petrush-actions button.correct-flash{background:#166534!important}
-.petrush-actions button.wrong-flash{background:#7f1d1d!important}
-.petrush-dock .pr-main{width:100%;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:14px;color:#111;background:linear-gradient(90deg,#fbbf24,#a855f7);margin-bottom:8px;cursor:pointer}
-.petrush-dock .pr-claim{width:100%;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:13px;color:#fff;background:#2a1a44;cursor:pointer}
+/* AMT Mine Run — compact like Tetris */
+.minerun-wrap{max-width:340px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box}
+.minerun-stage{position:relative;width:160px;height:200px;margin:8px auto;border-radius:14px;background:#05030c;border:3px solid #7c3aed;overflow:hidden;touch-action:manipulation;box-shadow:0 0 20px rgba(124,58,237,.25)}
+.minerun-hud{display:flex;justify-content:space-between;gap:6px;width:160px;margin:0 auto 6px;font-size:11px;font-weight:800;color:#ffd64e;text-shadow:0 1px 3px #000}
+.minerun-ore{position:absolute;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:18px;cursor:pointer;user-select:none;box-shadow:0 3px 10px rgba(0,0,0,.5);animation:mrPop .2s ease-out;border:0;padding:0}
+.minerun-ore.gold{background:radial-gradient(circle at 30% 30%,#ffe566,#c9970a);border:2px solid #fff3a0}
+.minerun-ore.crystal{background:radial-gradient(circle at 30% 30%,#b8f0ff,#3d7dff);border:2px solid #d0f0ff}
+.minerun-ore.bomb{background:radial-gradient(circle at 30% 30%,#ff8a8a,#8b1010);border:2px solid #ffb0b0}
+@keyframes mrPop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+.minerun-msg{text-align:center;min-height:20px;font-weight:800;color:#ffd64e;font-size:12px;margin:6px 0}
+.minerun-dock{background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4);border-radius:14px;padding:10px;margin-top:8px}
+.minerun-dock .primary,.minerun-dock .secondary{width:100%;margin:0 0 8px;padding:12px!important;font-weight:800!important;border-radius:12px!important}
+.minerun-dock .secondary{margin-bottom:0}
 
 </style>
 </head>
@@ -3028,34 +3024,23 @@ SELECT 180D
 
 
 
-
-
-<section id="petRushSection" class="section">
-  <div class="petrush-wrap">
+<section id="mineRunSection" class="section">
+  <div class="minerun-wrap">
     <div style="text-align:center;position:relative;margin-bottom:6px">
       <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
-      <div style="font-size:15px;font-weight:800;color:#ffd64e">🐾 AMT PET RUSH</div>
-      <div class="muted" style="font-size:10px">Match the need · <span id="prPlaysLeft">5</span>/day · in-app AMT</div>
+      <div style="font-size:15px;font-weight:800;color:#ffd64e">⛏️ AMT MINE RUN</div>
+      <div class="muted" style="font-size:10px">Tap ore · avoid bombs · <span id="mrPlaysLeft">5</span>/day · in-app AMT</div>
     </div>
-    <div class="petrush-hud">
-      <span>⏱ <b id="prTime">30</b>s</span>
-      <span>⭐ <b id="prScore">0</b></span>
-      <span>❤️ <b id="prLives">3</b></span>
+    <div class="minerun-hud">
+      <span>⏱ <b id="mrTime">30</b>s</span>
+      <span>💎 <b id="mrScore">0</b></span>
+      <span>❤️ <b id="mrLives">3</b></span>
     </div>
-    <div class="petrush-stage" id="prStage">
-      <div class="petrush-pet" id="prPet">🥚</div>
-      <div class="petrush-need" id="prNeed">Tap START</div>
-    </div>
-    <div class="petrush-msg" id="prMsg">Feed · Water · Train · Rest — match the need!</div>
-    <div class="petrush-dock">
-      <div class="petrush-actions">
-        <button type="button" id="prBtnFeed" onclick="petRushAction('feed')">🍖 FEED</button>
-        <button type="button" id="prBtnWater" onclick="petRushAction('water')">💧 WATER</button>
-        <button type="button" id="prBtnTrain" onclick="petRushAction('train')">💪 TRAIN</button>
-        <button type="button" id="prBtnRest" onclick="petRushAction('rest')">💤 REST</button>
-      </div>
-      <button type="button" class="pr-main" id="prStartBtn" onclick="petRushStart()">▶ START RUSH</button>
-      <button type="button" class="pr-claim" onclick="petRushClaim()">🎁 CLAIM AMT (score 15+)</button>
+    <div class="minerun-stage" id="mrStage"></div>
+    <div class="minerun-msg" id="mrMsg">Tap START · gold & crystal = points · bomb = −life</div>
+    <div class="minerun-dock">
+      <button type="button" class="primary" id="mrStartBtn" onclick="mineRunStart()">▶ START RUN</button>
+      <button type="button" class="secondary" onclick="mineRunClaim()">🎁 CLAIM AMT (score 15+)</button>
     </div>
   </div>
 </section>
@@ -3182,8 +3167,8 @@ Open Coixa to swap and add liquidity for on-chain AMT pairs. In-app mining AMT i
 <button class="nav-btn" data-section="tetrisSection" onclick="showSection('tetrisSection',this)">
 <span class="icon">🎮</span>Tetris
 </button>
-<button class="nav-btn" data-section="petRushSection" onclick="showSection('petRushSection',this)">
-<span class="icon">🐾</span>Pet Rush
+<button class="nav-btn" data-section="mineRunSection" onclick="showSection('mineRunSection',this)">
+<span class="icon">⛏️</span>Mine Run
 </button>
 <button class="nav-btn" data-section="warSection" onclick="showSection('warSection',this)">
 <span class="icon">⚔️</span>War
@@ -3636,146 +3621,142 @@ document.addEventListener("DOMContentLoaded", function(){
 
 
 
-
-
-/* ========== AMT Pet Rush ========== */
-var pr = {
+/* ========== AMT Mine Run ========== */
+var mr = {
   running: false,
   time: 30,
   score: 0,
   lives: 3,
-  combo: 0,
   playsLeft: 5,
   timer: null,
-  need: null,
+  spawn: null,
   lastScore: 0,
-  claimed: false,
-  pets: ["🐶","🐱","🦊","🐼","🐯","🦁","🐸","🐷","🦄","🐲"],
-  needs: [
-    { id: "feed",  label: "🍖 Hungry!",  emoji: "😋" },
-    { id: "water", label: "💧 Thirsty!", emoji: "🥵" },
-    { id: "train", label: "💪 Train me!", emoji: "😤" },
-    { id: "rest",  label: "💤 Sleepy!",  emoji: "😴" }
-  ]
+  claimed: false
 };
 
-function petRushOnOpen(){
-  petRushLoadStatus();
-  petRushResetUI(true);
+function mineRunOnOpen(){
+  mineRunLoadStatus();
+  mineRunResetUI(false);
 }
-async function petRushLoadStatus(){
+async function mineRunLoadStatus(){
   try{
-    var d = await api("/api/petrush/status");
-    pr.playsLeft = d.playsLeft != null ? d.playsLeft : 5;
-    var el = $("prPlaysLeft");
-    if(el) el.textContent = String(pr.playsLeft);
-  }catch(e){ console.warn("petrush status", e); }
+    var d = await api("/api/minerun/status");
+    mr.playsLeft = d.playsLeft != null ? d.playsLeft : 5;
+    var el = $("mrPlaysLeft");
+    if(el) el.textContent = String(mr.playsLeft);
+  }catch(e){ console.warn("minerun status", e); }
 }
-function petRushResetUI(full){
-  pr.running = false;
-  pr.time = 30;
-  pr.score = 0;
-  pr.lives = 3;
-  pr.combo = 0;
-  pr.need = null;
-  pr.claimed = false;
-  if(pr.timer){ clearInterval(pr.timer); pr.timer = null; }
-  if($("prTime")) $("prTime").textContent = "30";
-  if($("prScore")) $("prScore").textContent = "0";
-  if($("prLives")) $("prLives").textContent = "3";
-  if($("prPet")) $("prPet").textContent = "🥚";
-  if($("prNeed")) $("prNeed").textContent = "Tap START";
-  if($("prMsg")) $("prMsg").textContent = "Feed · Water · Train · Rest — match the need!";
-  var btn = $("prStartBtn");
+function mineRunResetUI(clearStage){
+  mr.running = false;
+  mr.time = 30;
+  mr.score = 0;
+  mr.lives = 3;
+  mr.claimed = false;
+  if(mr.timer){ clearInterval(mr.timer); mr.timer = null; }
+  if(mr.spawn){ clearInterval(mr.spawn); mr.spawn = null; }
+  if($("mrTime")) $("mrTime").textContent = "30";
+  if($("mrScore")) $("mrScore").textContent = "0";
+  if($("mrLives")) $("mrLives").textContent = "3";
+  if(clearStage !== false && $("mrStage")) $("mrStage").innerHTML = "";
+  var btn = $("mrStartBtn");
   if(btn) btn.disabled = false;
 }
-function petRushPickNeed(){
-  var n = pr.needs[Math.floor(Math.random() * pr.needs.length)];
-  pr.need = n.id;
-  if($("prPet")) $("prPet").textContent = pr.pets[Math.floor(Math.random() * pr.pets.length)];
-  if($("prNeed")) $("prNeed").textContent = n.label;
-}
-function petRushStart(){
-  if(pr.running) return;
-  if(pr.playsLeft <= 0){
-    try{ showToast("No rushes left today", true); }catch(e){}
+function mineRunStart(){
+  if(mr.running) return;
+  if(mr.playsLeft <= 0){
+    try{ showToast("No runs left today", true); }catch(e){}
     return;
   }
-  petRushResetUI(true);
-  pr.running = true;
-  pr.lastScore = 0;
-  var btn = $("prStartBtn");
+  mineRunResetUI(true);
+  mr.running = true;
+  mr.lastScore = 0;
+  var btn = $("mrStartBtn");
   if(btn) btn.disabled = true;
-  if($("prMsg")) $("prMsg").textContent = "Match the need fast!";
-  petRushPickNeed();
-  pr.timer = setInterval(function(){
-    pr.time -= 1;
-    if($("prTime")) $("prTime").textContent = String(Math.max(0, pr.time));
-    if(pr.time <= 0) petRushEnd("Time up!");
+  if($("mrMsg")) $("mrMsg").textContent = "Mine! Avoid bombs 💣";
+  mr.timer = setInterval(function(){
+    mr.time -= 1;
+    if($("mrTime")) $("mrTime").textContent = String(Math.max(0, mr.time));
+    if(mr.time <= 0) mineRunEnd("Time up!");
   }, 1000);
+  mr.spawn = setInterval(mineRunSpawn, 700);
+  mineRunSpawn();
 }
-function petRushAction(act){
-  if(!pr.running || !pr.need) return;
-  var ok = (act === pr.need);
-  var ids = { feed: "prBtnFeed", water: "prBtnWater", train: "prBtnTrain", rest: "prBtnRest" };
-  var b = $(ids[act]);
-  if(b){
-    b.classList.add(ok ? "correct-flash" : "wrong-flash");
-    setTimeout(function(){ try{ b.classList.remove("correct-flash","wrong-flash"); }catch(e){} }, 180);
-  }
-  if(ok){
-    pr.combo += 1;
-    var pts = 1 + Math.min(4, Math.floor(pr.combo / 3));
-    pr.score += pts;
-    if($("prScore")) $("prScore").textContent = String(pr.score);
-    if($("prMsg")) $("prMsg").textContent = "+" + pts + (pr.combo >= 3 ? (" combo x" + pr.combo) : "");
-    petRushPickNeed();
-  } else {
-    pr.combo = 0;
-    pr.lives -= 1;
-    if($("prLives")) $("prLives").textContent = String(pr.lives);
-    if($("prMsg")) $("prMsg").textContent = "Wrong! −1 life";
-    if(pr.lives <= 0) petRushEnd("Out of lives!");
-    else petRushPickNeed();
-  }
+function mineRunSpawn(){
+  if(!mr.running) return;
+  var stage = $("mrStage");
+  if(!stage) return;
+  // max 6 on screen
+  if(stage.children.length >= 6) return;
+  var r = Math.random();
+  var type = r < 0.18 ? "bomb" : (r < 0.55 ? "crystal" : "gold");
+  var el = document.createElement("button");
+  el.type = "button";
+  el.className = "minerun-ore " + type;
+  el.textContent = type === "bomb" ? "💣" : (type === "crystal" ? "💎" : "🥇");
+  var pad = 12;
+  var maxX = Math.max(40, stage.clientWidth - 56 - pad);
+  var maxY = Math.max(40, stage.clientHeight - 56 - pad);
+  el.style.left = (pad + Math.random() * maxX) + "px";
+  el.style.top = (pad + Math.random() * maxY) + "px";
+  el.onclick = function(){ mineRunTap(el, type); };
+  stage.appendChild(el);
+  setTimeout(function(){
+    if(el.parentNode) el.parentNode.removeChild(el);
+  }, type === "bomb" ? 1600 : 1400);
 }
-function petRushEnd(reason){
-  if(!pr.running) return;
-  pr.running = false;
-  pr.lastScore = pr.score;
-  pr.need = null;
-  if(pr.timer){ clearInterval(pr.timer); pr.timer = null; }
-  var btn = $("prStartBtn");
-  if(btn) btn.disabled = false;
-  if($("prNeed")) $("prNeed").textContent = "Done";
-  if($("prMsg")) $("prMsg").textContent = (reason || "Rush over") + " · Score " + pr.lastScore + (pr.lastScore >= 15 ? " · CLAIM AMT" : " · need 15+");
-  try{ showToast("Rush over · score " + pr.lastScore); }catch(e){}
-}
-async function petRushClaim(){
-  if(pr.running){
-    try{ showToast("Finish the rush first", true); }catch(e){}
+function mineRunTap(el, type){
+  if(!mr.running) return;
+  try{ if(el.parentNode) el.parentNode.removeChild(el); }catch(e){}
+  if(type === "bomb"){
+    mr.lives -= 1;
+    if($("mrLives")) $("mrLives").textContent = String(mr.lives);
+    if($("mrMsg")) $("mrMsg").textContent = "Boom! −1 life";
+    if(mr.lives <= 0) mineRunEnd("Out of lives!");
     return;
   }
-  if(pr.lastScore < 15){
+  var pts = type === "crystal" ? 3 : 1;
+  mr.score += pts;
+  if($("mrScore")) $("mrScore").textContent = String(mr.score);
+  if($("mrMsg")) $("mrMsg").textContent = (type === "crystal" ? "+3 crystal" : "+1 gold");
+}
+function mineRunEnd(reason){
+  if(!mr.running) return;
+  mr.running = false;
+  mr.lastScore = mr.score;
+  if(mr.timer){ clearInterval(mr.timer); mr.timer = null; }
+  if(mr.spawn){ clearInterval(mr.spawn); mr.spawn = null; }
+  var stage = $("mrStage");
+  if(stage) stage.innerHTML = "";
+  var btn = $("mrStartBtn");
+  if(btn) btn.disabled = false;
+  if($("mrMsg")) $("mrMsg").textContent = (reason || "Run over") + " · Score " + mr.lastScore + (mr.lastScore >= 15 ? " · CLAIM AMT" : " · need 15+");
+  try{ showToast("Run over · score " + mr.lastScore); }catch(e){}
+}
+async function mineRunClaim(){
+  if(mr.running){
+    try{ showToast("Finish the run first", true); }catch(e){}
+    return;
+  }
+  if(mr.lastScore < 15){
     try{ showToast("Score at least 15 to claim", true); }catch(e){}
     return;
   }
-  if(pr.claimed){
+  if(mr.claimed){
     try{ showToast("Already claimed this run", true); }catch(e){}
     return;
   }
   try{
-    var d = await api("/api/petrush/complete", {
+    var d = await api("/api/minerun/complete", {
       method: "POST",
-      body: JSON.stringify({ score: pr.lastScore })
+      body: JSON.stringify({ score: mr.lastScore })
     });
-    pr.claimed = true;
-    pr.playsLeft = d.playsLeft != null ? d.playsLeft : pr.playsLeft;
-    if($("prPlaysLeft")) $("prPlaysLeft").textContent = String(pr.playsLeft);
+    mr.claimed = true;
+    mr.playsLeft = d.playsLeft != null ? d.playsLeft : mr.playsLeft;
+    if($("mrPlaysLeft")) $("mrPlaysLeft").textContent = String(mr.playsLeft);
     var msg = d.message || ("+" + (d.rewardCredited || 0) + " AMT");
-    if($("prMsg")) $("prMsg").textContent = msg;
+    if($("mrMsg")) $("mrMsg").textContent = msg;
     try{ showToast(msg, !(d.rewardCredited > 0)); }catch(e){}
-    pr.lastScore = 0;
+    mr.lastScore = 0;
   }catch(e){
     try{ showToast((e && e.message) || "Claim failed", true); }catch(e2){}
   }
