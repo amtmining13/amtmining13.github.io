@@ -321,20 +321,19 @@ if (!DATABASE_URL) {
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
-  ssl: DATABASE_URL
-    ? { rejectUnauthorized: false }
-    : undefined,
-  // Neon free + Railway: small pool, longer connect wait (cold start)
-  max: 3,
+  ssl: DATABASE_URL ? { rejectUnauthorized: false } : undefined,
+  max: 5,
   min: 0,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 30000,
-  allowExitOnIdle: false
+  idleTimeoutMillis: 15000,
+  connectionTimeoutMillis: 45000,   // longer for Neon cold start
+  allowExitOnIdle: true,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 8000
 });
 
 pool.on("error", (err) => {
-  // Idle client errors must NOT kill the process
-  console.error("PG POOL ERROR:", err && err.message ? err.message : err);
+  // Idle / connection errors must NEVER kill the process
+  console.error("PG POOL ERROR (non-fatal):", err && err.message ? err.message : err);
 });
 
 function isTransientDbError(err) {
@@ -346,25 +345,45 @@ function isTransientDbError(err) {
     m.includes("econnrefused") ||
     m.includes("connection") ||
     m.includes("too many clients") ||
-    m.includes("remaining connection slots")
+    m.includes("remaining connection slots") ||
+    m.includes("could not connect") ||
+    m.includes("server closed the connection")
   );
 }
 
-// Never crash the whole Railway service on a single DB blip
+/** Safe connect with retry — prefer this over raw pool.connect() on critical paths */
+async function safeConnect(retries = 3) {
+  let lastErr;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const client = await pool.connect();
+      return client;
+    } catch (err) {
+      lastErr = err;
+      console.warn(`DB safeConnect attempt ${i + 1}/${retries}:`, err && err.message ? err.message : err);
+      if (i < retries - 1) {
+        await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+// Extra global guards
 process.on("unhandledRejection", (reason) => {
-  console.error("unhandledRejection:", reason && reason.message ? reason.message : reason);
+  console.error("unhandledRejection (kept alive):", reason && reason.message ? reason.message : reason);
 });
 process.on("uncaughtException", (err) => {
-  console.error("uncaughtException:", err && err.message ? err.message : err);
-  // Do not process.exit — keep API up for other miners
+  console.error("uncaughtException (kept alive):", err && err.message ? err.message : err);
+  // NEVER process.exit — keep API up for other miners
 });
 
-// Soft keep-alive so free DB / pool doesn't stay dead after idle (best-effort)
+// Keep-alive every 3 minutes so Neon cold-start is less painful
 setInterval(() => {
   pool.query("SELECT 1").catch((e) => {
     console.warn("PG keepalive fail:", e && e.message ? e.message : e);
   });
-}, 4 * 60 * 1000);
+}, 3 * 60 * 1000);
 
 /* =========================================================
 EXPRESS
@@ -16881,12 +16900,14 @@ app.get("/api/tetris/leaderboard", requireAuth, async (req, res) => {
 
 
 
+
+
 /* =========================================================
-   AMT MINE RUN — daily mini-game (in-app AMT only)
+   AMT PET RUSH — daily mini-game (in-app AMT only)
 ========================================================= */
-async function ensureMineRunTables() {
+async function ensurePetRushTables() {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS minerun_plays (
+    CREATE TABLE IF NOT EXISTS petrush_plays (
       id BIGSERIAL PRIMARY KEY,
       member_id BIGINT NOT NULL,
       play_date DATE NOT NULL DEFAULT (CURRENT_DATE),
@@ -16895,81 +16916,80 @@ async function ensureMineRunTables() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  await pool.query(`CREATE INDEX IF NOT EXISTS idx_minerun_member_date ON minerun_plays(member_id, play_date)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_petrush_member_date ON petrush_plays(member_id, play_date)`);
 }
-const MINERUN_DAILY_MAX = 5;
+const PETRUSH_DAILY_MAX = 5;
 
-app.get("/api/minerun/status", requireAuth, async (req, res) => {
+app.get("/api/petrush/status", requireAuth, async (req, res) => {
   try {
-    await ensureMineRunTables();
+    await ensurePetRushTables();
     const r = await pool.query(
       `SELECT COUNT(*)::int AS c, COALESCE(SUM(reward),0)::float AS total
-       FROM minerun_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
+       FROM petrush_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
       [req.member.id]
     );
     const used = Number(r.rows[0]?.c || 0);
     res.json({
       ok: true,
       playsUsed: used,
-      playsLeft: Math.max(0, MINERUN_DAILY_MAX - used),
-      maxPlays: MINERUN_DAILY_MAX,
+      playsLeft: Math.max(0, PETRUSH_DAILY_MAX - used),
+      maxPlays: PETRUSH_DAILY_MAX,
       earnedToday: Number(r.rows[0]?.total || 0)
     });
   } catch (e) {
-    console.error("MINERUN STATUS:", e);
+    console.error("PETRUSH STATUS:", e);
     res.status(500).json({ ok: false, error: e.message || "status failed" });
   }
 });
 
-app.post("/api/minerun/complete", requireAuth, async (req, res) => {
+app.post("/api/petrush/complete", requireAuth, async (req, res) => {
   try {
-    await ensureMineRunTables();
+    await ensurePetRushTables();
     const score = Math.max(0, Math.min(9999, Math.floor(Number(req.body?.score) || 0)));
     if (score < 15) {
       return res.status(400).json({ ok: false, error: "Score at least 15 to claim." });
     }
     const cnt = await pool.query(
-      `SELECT COUNT(*)::int AS c FROM minerun_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
+      `SELECT COUNT(*)::int AS c FROM petrush_plays WHERE member_id = $1 AND play_date = CURRENT_DATE`,
       [req.member.id]
     );
     const used = Number(cnt.rows[0]?.c || 0);
-    if (used >= MINERUN_DAILY_MAX) {
+    if (used >= PETRUSH_DAILY_MAX) {
       return res.json({
         ok: true,
         rewardCredited: 0,
         playsLeft: 0,
-        message: "Daily Mine Run limit reached (" + MINERUN_DAILY_MAX + "/day)."
+        message: "Daily Pet Rush limit reached (" + PETRUSH_DAILY_MAX + "/day)."
       });
     }
-    // 8–40 AMT by score
     let reward = 8 + Math.min(32, Math.floor(score / 5));
     reward = Math.round(reward * 100) / 100;
-    const ref = "AMT-MINERUN-" + new Date().toISOString().slice(0, 10) + "-" + (used + 1) + "-M" + req.member.id;
+    const ref = "AMT-PETRUSH-" + new Date().toISOString().slice(0, 10) + "-" + (used + 1) + "-M" + req.member.id;
     await pool.query(
-      `INSERT INTO minerun_plays (member_id, score, reward) VALUES ($1,$2,$3)`,
+      `INSERT INTO petrush_plays (member_id, score, reward) VALUES ($1,$2,$3)`,
       [req.member.id, score, reward]
     );
     try {
       await pool.query(
         `INSERT INTO amt_ledger (member_id, amount, type, reference)
-         VALUES ($1, $2, 'MINE_RUN', $3)
+         VALUES ($1, $2, 'PET_RUSH', $3)
          ON CONFLICT (reference) DO NOTHING`,
         [req.member.id, reward, ref]
       );
     } catch (le) {
-      console.warn("MINERUN ledger:", le && le.message);
+      console.warn("PETRUSH ledger:", le && le.message);
     }
     const bal = await getBalance(req.member.id);
     res.json({
       ok: true,
       rewardCredited: reward,
-      playsLeft: Math.max(0, MINERUN_DAILY_MAX - used - 1),
+      playsLeft: Math.max(0, PETRUSH_DAILY_MAX - used - 1),
       score,
       balance: bal,
-      message: "+" + reward + " AMT Mine Run!"
+      message: "+" + reward + " AMT Pet Rush!"
     });
   } catch (e) {
-    console.error("MINERUN COMPLETE:", e);
+    console.error("PETRUSH COMPLETE:", e);
     res.status(500).json({ ok: false, error: e.message || "complete failed" });
   }
 });
