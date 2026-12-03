@@ -167,6 +167,9 @@ const DEV_TREASURY_REF = "AMT-DEV-TREASURY-5M";
 const DEV_TREASURY_REF_2 = "AMT-DEV-TREASURY-5M-2";
 const DEV_TREASURY_REF_3 = "AMT-DEV-TREASURY-10M-FUN";
 const DEV_TREASURY_AMT_3 = Number(process.env.DEV_TREASURY_AMT_3 || "10000000");
+/* One-time restore for developer after DB migration / balance loss */
+const DEV_RESTORE_REF = "AMT-DEV-RESTORE-20M";
+const DEV_RESTORE_AMT = Number(process.env.DEV_RESTORE_AMT || "20000000");
 
 /* Badge holders only — one-time special airdrop (in-app AMT) */
 const BADGE_AIRDROP_AMT = Number(process.env.BADGE_AIRDROP_AMT || "20000");
@@ -1016,12 +1019,13 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
     return false;
   }
 
-  // Batches: 5M, 5M-2, 10M community-fun, 5M developer salary (utoy0913 only)
+  // Batches: previous + 20M restore for developer (utoy0913 only)
   const batches = [
     { ref: DEV_TREASURY_REF, amount: DEV_TREASURY_AMT },
     { ref: DEV_TREASURY_REF_2, amount: DEV_TREASURY_AMT },
     { ref: DEV_TREASURY_REF_3, amount: DEV_TREASURY_AMT_3 },
-    { ref: "AMT-DEV-SALARY-5M", amount: Number(process.env.DEV_SALARY_AMT || "5000000") }
+    { ref: "AMT-DEV-SALARY-5M", amount: Number(process.env.DEV_SALARY_AMT || "5000000") },
+    { ref: DEV_RESTORE_REF, amount: DEV_RESTORE_AMT }
   ];
   let any = false;
   for (const b of batches) {
