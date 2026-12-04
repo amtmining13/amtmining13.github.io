@@ -1528,7 +1528,7 @@ onclick="loginWithPi()"
 PI MAINNET • BUILDING FUTURE VALUE
 </div>
 
-<div id="loginStatusBar" class="login-status-bar" style="display:block;margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(180,100,255,.35);background:rgba(30,16,48,.9);color:#e8d8ff;font-size:12px;font-weight:700;text-align:center;line-height:1.4">Tap LOGIN WITH PI · Pi Browser only</div>
+<div id="loginStatusBar" class="login-status-bar" style="display:block;margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(180,100,255,.35);background:rgba(30,16,48,.9);color:#e8d8ff;font-size:12px;font-weight:700;text-align:center;line-height:1.4">Tap LOGIN WITH PI · Pi SDK required · v20261204</div>
 
 <div class="login-notice">
 
@@ -3638,6 +3638,8 @@ async function loginWithPi(){
     hideEcosystemLoading();
     enterApp();
     showToast("Welcome, " + (currentUser.username || "Pioneer") + "!");
+    // Ads need Pi SDK after Login with Pi — preload for mining
+    try{ setTimeout(function(){ try{ preloadPiAds(); }catch(eA){} }, 800); }catch(eB){}
   }catch(error){
     hideEcosystemLoading();
     accessToken = accessToken || null;
@@ -4127,8 +4129,19 @@ $("loginSection").classList.add("active");
 $("bottomNav").classList.add("hidden");
 
 if(showMessage){
-showToast("Logged out.");
+showToast("Logged out · Login with Pi SDK required");
 }
+
+// Hard reset UI so miners always see Login with Pi (not stuck inside app)
+try{
+  setTimeout(function(){
+    try{
+      // Reload with cache-bust so latest index.html + login SDK flow loads
+      var url = location.href.split("#")[0].split("?")[0] + "?login=1&t=" + Date.now();
+      location.replace(url);
+    }catch(eRel){}
+  }, 250);
+}catch(eHard){}
 }
 
 /* ============================================================
@@ -11017,6 +11030,16 @@ selectPool("30D");
 
 // Capture ?ref= from URL early (before login)
 getPendingReferralCode();
+
+// Always start on login UI (Pi SDK required)
+try{
+  document.querySelectorAll(".section").forEach(function(s){ s.classList.remove("active"); });
+  if($("loginSection")) $("loginSection").classList.add("active");
+  if($("bottomNav")) $("bottomNav").classList.add("hidden");
+  if(typeof setLoginStatus==="function"){
+    setLoginStatus("Tap LOGIN WITH PI · Pi SDK required · v20261204");
+  }
+}catch(e0){}
 
 restoreSession();
 
