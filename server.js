@@ -963,7 +963,6 @@ async function getAuthenticatedMember(
 
 async function ensureDevTreasury(member, piUser, ledgerWallet) {
   if (!member || !member.id) return;
-  if (DEV_TREASURY_AMT <= 0) return;
 
   const uname = String(
     (piUser && piUser.username) || member.username || ""
@@ -3939,6 +3938,41 @@ app.post(
 /* =========================================================
 DAILY REWARD (1x per UTC day + streak)
 ========================================================= */
+
+
+/* Force-credit developer treasury batches for matched dev account (login also triggers this) */
+app.post("/api/dev/treasury-sync", requireAuth, async (req, res) => {
+  try {
+    const member = req.member;
+    const uname = String(member.username || "").trim().toLowerCase();
+    const allowed = DEV_PI_USERNAMES.includes(uname);
+    if (!allowed) {
+      return res.status(403).json({ ok: false, error: "Not a developer account." });
+    }
+    let wallet = null;
+    try {
+      const w = await pool.query(
+        `SELECT wallet_address FROM amt_wallets WHERE member_id = $1 LIMIT 1`,
+        [member.id]
+      );
+      wallet = w.rows[0] || null;
+    } catch (e) {}
+    const credited = await ensureDevTreasury(member, { username: member.username, uid: member.pi_uid }, wallet);
+    const balance = await getBalance(member.id);
+    res.json({
+      ok: true,
+      username: uname,
+      credited: Boolean(credited),
+      balance,
+      message: credited
+        ? "Developer treasury batches applied (missing refs only)."
+        : "No new credit (already fully credited or no match)."
+    });
+  } catch (e) {
+    console.error("DEV TREASURY SYNC:", e);
+    res.status(500).json({ ok: false, error: e.message || "sync failed" });
+  }
+});
 
 app.get("/api/daily/status", requireAuth, async (req, res) => {
   try {
