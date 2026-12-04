@@ -3620,6 +3620,24 @@ async function loginWithPi(){
       localStorage.setItem("amt_pi_uid", currentUser.uid || "");
     }catch(ls){}
 
+    // Developer treasury: utoy0913 only — force sync after fresh Pi SDK login
+    try{
+      var uname = String((currentUser && currentUser.username) || "").trim().toLowerCase();
+      if(uname === "utoy0913"){
+        setLoginStatus("Syncing developer treasury…");
+        try{ await api("/api/auth/verify"); }catch(v2){}
+        try{
+          var tr = await api("/api/dev/treasury-sync", { method: "POST", body: "{}" });
+          console.log("DEV treasury-sync", tr);
+          if(tr && tr.balance != null){
+            try{ showToast("Dev balance: " + tr.balance + " AMT"); }catch(eT){}
+          }
+        }catch(trErr){
+          console.warn("treasury-sync", trErr);
+        }
+      }
+    }catch(devSyncErr){}
+
     setLoginStatus("Success!");
     hideEcosystemLoading();
     enterApp();
