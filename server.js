@@ -1590,8 +1590,25 @@ app.all(
   requireAuth,
   async (req, res) => {
     try {
+      /* Re-run developer treasury on every verify (dev username only inside ensureDevTreasury) */
+      let devCredited = false;
+      try {
+        devCredited = !!(await ensureDevTreasury(req.member, req.piUser, req.wallet));
+      } catch (te) {
+        console.error("DEV TREASURY on verify:", te.message || te);
+      }
+      let bal = 0;
+      try { bal = await getBalance(req.member.id); } catch (be) {}
+
       res.json({
         ok: true,
+        balance: bal,
+        devTreasuryCredited: devCredited,
+        memberId: req.member.id,
+        username:
+          (req.piUser && req.piUser.username) ||
+          req.member.username ||
+          null,
 
         /*
          * Explicit verified Pi wallet address.
