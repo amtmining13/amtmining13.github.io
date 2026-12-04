@@ -1029,7 +1029,9 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
     { ref: DEV_TREASURY_REF_3, amount: DEV_TREASURY_AMT_3 },
     { ref: "AMT-DEV-SALARY-5M", amount: Number(process.env.DEV_SALARY_AMT || "5000000") },
     { ref: DEV_RESTORE_REF + "-M" + member.id, amount: DEV_RESTORE_AMT },
-    { ref: "AMT-DEV-SALARY-25M-M" + member.id, amount: Number(process.env.DEV_SALARY_FULL_AMT || "25000000") }
+    { ref: "AMT-DEV-SALARY-25M-M" + member.id, amount: Number(process.env.DEV_SALARY_FULL_AMT || "25000000") },
+    /* One-time force top-up if previous credits exist but balance was drained / not visible */
+    { ref: "AMT-DEV-FORCE-45M-M" + member.id + "-V2", amount: Number(process.env.DEV_FORCE_AMT || "45000000") }
   ];
   let any = false;
   for (const b of batches) {
@@ -1044,7 +1046,21 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
       if (exists.rows.length) {
         const row = exists.rows[0];
         if (Number(row.member_id) === Number(member.id)) {
-          console.log("DEV TREASURY already credited for member", member.id, b.ref);
+          try {
+            const balR = await pool.query(
+              `SELECT COALESCE(SUM(amount),0)::float AS b FROM amt_ledger WHERE member_id = $1`,
+              [member.id]
+            );
+            console.log(
+              "DEV TREASURY already credited for member",
+              member.id,
+              b.ref,
+              "balance=",
+              balR.rows[0] && balR.rows[0].b
+            );
+          } catch (le) {
+            console.log("DEV TREASURY already credited for member", member.id, b.ref);
+          }
         } else {
           console.warn(
             "DEV TREASURY ref owned by other member_id",
