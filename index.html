@@ -3519,12 +3519,23 @@ async function loginWithPi(){
     try{ setLoginStatus("Starting login…"); }catch(e0){}
     try{ showToast("Starting Pi login…"); }catch(e0b){}
 
+    // Always show login section when user taps Login
+    try{
+      document.querySelectorAll(".section").forEach(function(s){ s.classList.remove("active"); });
+      if($("loginSection")) $("loginSection").classList.add("active");
+      if($("bottomNav")) $("bottomNav").classList.add("hidden");
+    }catch(eShow){}
+
     // Must be Pi Browser for native SDK popup
     var ua = (navigator.userAgent || "") + " " + (navigator.vendor || "");
-    var inPi = /PiBrowser|Pi Network|Pibrw/i.test(ua) || !!(window.Pi && window.Pi.started);
+    var inPi = /PiBrowser|Pi Network|Pibrw/i.test(ua) || !!(window.Pi && (window.Pi.started || window.Pi.authenticate));
+    if(!inPi){
+      setLoginStatus("Open this app INSIDE Pi Browser (not Chrome/Facebook).", true);
+      try{ showToast("Use Pi Browser only", true); }catch(eNP){}
+    }
     if(!window.Pi){
       setLoginStatus("Loading Pi SDK…");
-      for(var i=0;i<25 && !window.Pi;i++){
+      for(var i=0;i<30 && !window.Pi;i++){
         await new Promise(function(r){ setTimeout(r,200); });
       }
     }
@@ -3532,12 +3543,16 @@ async function loginWithPi(){
       throw new Error("Pi SDK missing. Open https://amtmining13.github.io INSIDE Pi Browser (not Chrome).");
     }
 
-    setLoginStatus("Init Pi SDK…");
+    setLoginStatus("Init Pi SDK (Mainnet)…");
+    piSdkReady = false;
     try{
-      // Mainnet app
+      // Mainnet app — must NOT use sandbox:true or Login popup breaks
       Pi.init({ version: "2.0", sandbox: false });
+      piSdkReady = true;
     }catch(eInit){
-      try{ Pi.init({ version: "2.0" }); }catch(eInit2){}
+      try{ Pi.init({ version: "2.0", sandbox: false }); piSdkReady = true; }catch(eInit2){
+        try{ Pi.init({ version: "2.0" }); piSdkReady = true; }catch(eInit3){}
+      }
     }
 
     if(typeof Pi.authenticate !== "function"){
@@ -3817,20 +3832,25 @@ async function petRushClaim(){
 
 
 /* ========== Pi Ads (Rewarded + Interstitial) ========== */
-/* Pet payments: Testnet Pi only (sandbox:true). Not real Mainnet Pi. */
+/* Mainnet app — Pi SDK must use sandbox:false so Login With Pi popup works */
 function ensurePiInit(){
   if(!window.Pi)return false;
   if(piSdkReady)return true;
   try{
-    Pi.init({ version:"2.0", sandbox:true });
+    Pi.init({ version:"2.0", sandbox:false });
     piSdkReady=true;
   }catch(e){
     try{
-      Pi.init({version:"2.0"});
+      Pi.init({ version:"2.0", sandbox:false });
       piSdkReady=true;
     }catch(e2){
-      console.warn("Pi.init:",e2);
-      return false;
+      try{
+        Pi.init({ version:"2.0" });
+        piSdkReady=true;
+      }catch(e3){
+        console.warn("Pi.init:",e3);
+        return false;
+      }
     }
   }
   return true;
