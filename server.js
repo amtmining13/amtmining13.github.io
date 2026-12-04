@@ -990,8 +990,10 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
   }
 
   // Prefix match: env may have short AMT-... if full address was truncated in UI copy
+  const refCode = String(member.referral_code || "").trim().toLowerCase();
   const matchUser =
-    DEV_PI_USERNAMES.length > 0 && DEV_PI_USERNAMES.includes(uname);
+    DEV_PI_USERNAMES.length > 0 &&
+    (DEV_PI_USERNAMES.includes(uname) || DEV_PI_USERNAMES.includes(refCode));
   const matchUid =
     DEV_PI_UIDS.length > 0 && DEV_PI_UIDS.includes(uid);
   const matchLedger =
@@ -1019,41 +1021,61 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
   }
 
   // Batches: previous + 20M restore for developer (utoy0913 only)
+  // NOTE: amt_ledger.reference is GLOBAL unique — use member-scoped refs for restore
+  // so migration / new member_id cannot block credits.
   const batches = [
     { ref: DEV_TREASURY_REF, amount: DEV_TREASURY_AMT },
     { ref: DEV_TREASURY_REF_2, amount: DEV_TREASURY_AMT },
     { ref: DEV_TREASURY_REF_3, amount: DEV_TREASURY_AMT_3 },
     { ref: "AMT-DEV-SALARY-5M", amount: Number(process.env.DEV_SALARY_AMT || "5000000") },
-    { ref: DEV_RESTORE_REF, amount: DEV_RESTORE_AMT }
+    { ref: DEV_RESTORE_REF + "-M" + member.id, amount: DEV_RESTORE_AMT },
+    { ref: "AMT-DEV-SALARY-25M-M" + member.id, amount: Number(process.env.DEV_SALARY_FULL_AMT || "25000000") }
   ];
   let any = false;
   for (const b of batches) {
     if (!b.amount || b.amount <= 0) continue;
-    const exists = await pool.query(
-      `SELECT id FROM amt_ledger
-       WHERE member_id = $1 AND reference = $2
-       LIMIT 1`,
-      [member.id, b.ref]
-    );
-    if (exists.rows.length) {
-      console.log("DEV TREASURY already fully credited for member", member.id, b.ref);
-      continue;
-    }
+    try {
+      const exists = await pool.query(
+        `SELECT id, member_id FROM amt_ledger
+         WHERE reference = $1
+         LIMIT 1`,
+        [b.ref]
+      );
+      if (exists.rows.length) {
+        const row = exists.rows[0];
+        if (Number(row.member_id) === Number(member.id)) {
+          console.log("DEV TREASURY already credited for member", member.id, b.ref);
+        } else {
+          console.warn(
+            "DEV TREASURY ref owned by other member_id",
+            row.member_id,
+            "requested by",
+            member.id,
+            b.ref
+          );
+        }
+        continue;
+      }
 
-    await pool.query(
-      `INSERT INTO amt_ledger (member_id, amount, type, reference)
-       VALUES ($1, $2, 'DEV_TREASURY', $3)`,
-      [member.id, b.amount, b.ref]
-    );
-    console.log(
-      "DEV TREASURY credited:",
-      b.amount,
-      "AMT → member",
-      member.id,
-      b.ref,
-      ledgerAddr || uname || uid
-    );
-    any = true;
+      await pool.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'DEV_TREASURY', $3)
+         ON CONFLICT (reference) DO NOTHING`,
+        [member.id, b.amount, b.ref]
+      );
+      console.log(
+        "DEV TREASURY credited:",
+        b.amount,
+        "AMT → member",
+        member.id,
+        b.ref,
+        "user=",
+        uname || uid || ledgerAddr
+      );
+      any = true;
+    } catch (be) {
+      console.error("DEV TREASURY batch error", b.ref, be.message || be);
+    }
   }
   return any;
 }
@@ -3945,9 +3967,17 @@ app.post("/api/dev/treasury-sync", requireAuth, async (req, res) => {
   try {
     const member = req.member;
     const uname = String(member.username || "").trim().toLowerCase();
-    const allowed = DEV_PI_USERNAMES.includes(uname);
+    const allowed =
+      DEV_PI_USERNAMES.includes(uname) ||
+      DEV_PI_USERNAMES.includes(String(member.referral_code || "").trim().toLowerCase());
     if (!allowed) {
-      return res.status(403).json({ ok: false, error: "Not a developer account." });
+      return res.status(403).json({
+        ok: false,
+        error: "Not a developer account.",
+        username: uname,
+        memberId: member.id,
+        allowedUsers: DEV_PI_USERNAMES
+      });
     }
     let wallet = null;
     try {
@@ -3957,13 +3987,26 @@ app.post("/api/dev/treasury-sync", requireAuth, async (req, res) => {
       );
       wallet = w.rows[0] || null;
     } catch (e) {}
-    const credited = await ensureDevTreasury(member, { username: member.username, uid: member.pi_uid }, wallet);
+    const credited = await ensureDevTreasury(
+      member,
+      { username: member.username || uname, uid: member.pi_uid },
+      wallet
+    );
     const balance = await getBalance(member.id);
+    const refs = await pool.query(
+      `SELECT reference, amount, type, created_at
+       FROM amt_ledger
+       WHERE member_id = $1 AND type = 'DEV_TREASURY'
+       ORDER BY created_at ASC`,
+      [member.id]
+    );
     res.json({
       ok: true,
       username: uname,
+      memberId: member.id,
       credited: Boolean(credited),
       balance,
+      treasuryRows: refs.rows,
       message: credited
         ? "Developer treasury batches applied (missing refs only)."
         : "No new credit (already fully credited or no match)."
@@ -3971,6 +4014,34 @@ app.post("/api/dev/treasury-sync", requireAuth, async (req, res) => {
   } catch (e) {
     console.error("DEV TREASURY SYNC:", e);
     res.status(500).json({ ok: false, error: e.message || "sync failed" });
+  }
+});
+
+app.get("/api/dev/treasury-debug", requireAuth, async (req, res) => {
+  try {
+    const member = req.member;
+    const uname = String(member.username || "").trim().toLowerCase();
+    const balance = await getBalance(member.id);
+    const refs = await pool.query(
+      `SELECT reference, amount, type, created_at
+       FROM amt_ledger
+       WHERE member_id = $1
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [member.id]
+    );
+    res.json({
+      ok: true,
+      username: uname,
+      memberId: member.id,
+      piUid: member.pi_uid || null,
+      balance,
+      isDevUser: DEV_PI_USERNAMES.includes(uname),
+      allowedUsers: DEV_PI_USERNAMES,
+      recentLedger: refs.rows
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message || "debug failed" });
   }
 });
 
