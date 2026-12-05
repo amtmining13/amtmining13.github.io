@@ -49,7 +49,7 @@ label{display:block;margin:0 0 7px;font-size:11px;color:#aaa1b5}.form-group{marg
 .avatar-wrap{text-align:center;margin-bottom:15px}.avatar{width:105px;height:105px;border-radius:50%;object-fit:cover;display:block;margin:auto;border:3px solid #a959ff;background:#160d23;box-shadow:0 0 30px rgba(175,70,255,.35)}.avatar-placeholder{display:grid;place-items:center;font-size:38px;color:#91889e}
 .profile-name{margin-top:11px;font-size:21px;font-weight:900}
 .nav{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(720px,100%);z-index:100;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(8,6,14,.94);backdrop-filter:blur(20px);border-top:1px solid rgba(255,255,255,.08)}
-.nav-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}.nav-btn{min-width:0;border:0;padding:9px 3px;border-radius:13px;color:#82798c;background:transparent;font-size:10px;font-weight:800}.nav-btn .icon{display:block;font-size:19px;margin-bottom:3px}.nav-btn.active{color:#ffd64e;background:rgba(170,79,255,.13)}
+.nav-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}.nav-btn{min-width:0;border:0;padding:9px 3px;border-radius:13px;color:#82798c;background:transparent;font-size:10px;font-weight:800}.nav-btn .icon{display:block;font-size:15px;margin-bottom:2px;line-height:1}.nav-btn{font-size:9px!important;padding:7px 2px!important}.nav-btn.active{color:#ffd64e;background:rgba(170,79,255,.13)}
 /* Full-screen mini-games (Tetris / Pet Rush) — hide bottom nav, more vertical space */
 body.game-fullscreen .nav{display:none!important}
 body.game-fullscreen main{padding-bottom:12px}
@@ -1221,7 +1221,7 @@ animation:ecosystemBlink 1s ease-in-out infinite;
 .mine-hero-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:4px}
 .mine-hero-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px 8px;border-radius:14px;border:1px solid rgba(255,215,120,.28);background:rgba(0,0,0,.35);color:#f5e9c8;font-size:11px;font-weight:800;cursor:pointer;text-align:center;transition:transform .15s,border-color .15s}
 .mine-hero-btn:active{transform:scale(.97)}
-.mine-hero-btn .ico{font-size:20px;line-height:1}
+.mine-hero-btn .ico{font-size:16px;line-height:1}.mine-hero-btn{padding:10px 6px!important;font-size:10px!important}
 .mine-hero-btn.primary-act{background:linear-gradient(145deg,rgba(255,200,60,.25),rgba(120,60,200,.2));border-color:rgba(255,210,80,.5);color:#ffe9a0}
 .mine-hero-note{margin-top:10px;font-size:11px;color:#9a90a8;line-height:1.35}
 
@@ -1528,7 +1528,7 @@ onclick="loginWithPi()"
 PI MAINNET • BUILDING FUTURE VALUE
 </div>
 
-<div id="loginStatusBar" class="login-status-bar" style="display:block;margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(180,100,255,.35);background:rgba(30,16,48,.9);color:#e8d8ff;font-size:12px;font-weight:700;text-align:center;line-height:1.4">Tap LOGIN WITH PI · Pi Browser only</div>
+<div id="loginStatusBar" class="login-status-bar" style="display:block;margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(180,100,255,.35);background:rgba(30,16,48,.9);color:#e8d8ff;font-size:12px;font-weight:700;text-align:center;line-height:1.4">Tap LOGIN WITH PI · Pi SDK required · v20261204</div>
 
 <div class="login-notice">
 
@@ -3472,46 +3472,35 @@ function setLoginStatus(msg, isError){
 
 
 async function restoreSession(){
+  /* Pi Core Team compliance: do NOT silent auto-login.
+     Every pioneer must use Login with Pi (SDK authenticate popup). */
   try{
-    var tok = null;
-    try{ tok = localStorage.getItem("amt_pi_access_token"); }catch(e){}
-    if(!tok || String(tok).length < 10){
-      // stay on login
-      try{
-        if($("loginSection")) $("loginSection").classList.add("active");
-        if($("bottomNav")) $("bottomNav").classList.add("hidden");
-      }catch(e2){}
-      return;
-    }
-    accessToken = String(tok).trim();
-    var u = "";
-    var uid = "";
-    try{ u = localStorage.getItem("amt_pi_username") || ""; }catch(e){}
-    try{ uid = localStorage.getItem("amt_pi_uid") || ""; }catch(e){}
-    currentUser = { username: u, uid: uid };
+    accessToken = null;
+    currentUser = null;
     try{
-      await api("/api/auth/verify");
-      enterApp();
-      try{ showToast("Welcome back, " + (u || "Pioneer")); }catch(e3){}
-    }catch(err){
-      console.warn("restoreSession failed", err);
-      accessToken = null;
-      currentUser = null;
+      // Keep token cleared so user must tap LOGIN WITH PI
+      // (Comment out the next 3 lines if you later want optional "resume session")
+      localStorage.removeItem("amt_pi_access_token");
+      localStorage.removeItem("amt_pi_username");
+      localStorage.removeItem("amt_pi_uid");
       try{
-        localStorage.removeItem("amt_pi_access_token");
-        localStorage.removeItem("amt_pi_username");
-        localStorage.removeItem("amt_pi_uid");
-      }catch(e4){}
-      try{
-        if($("loginSection")) $("loginSection").classList.add("active");
-        if($("bottomNav")) $("bottomNav").classList.add("hidden");
-      }catch(e5){}
-    }
+        sessionStorage.removeItem("amt_pi_access_token");
+        sessionStorage.removeItem("amt_pi_username");
+        sessionStorage.removeItem("amt_pi_uid");
+      }catch(eS){}
+    }catch(eC){}
+    try{
+      document.querySelectorAll(".section").forEach(function(s){ s.classList.remove("active"); });
+      if($("loginSection")) $("loginSection").classList.add("active");
+      if($("bottomNav")) $("bottomNav").classList.add("hidden");
+      if(typeof setLoginStatus==="function"){
+        setLoginStatus("Tap LOGIN WITH PI · Pi account SDK required");
+      }
+    }catch(e2){}
   }catch(e){
     console.warn("restoreSession", e);
   }
 }
-
 
 async function loginWithPi(){
   hideEcosystemLoading();
@@ -3519,14 +3508,12 @@ async function loginWithPi(){
     try{ setLoginStatus("Starting login…"); }catch(e0){}
     try{ showToast("Starting Pi login…"); }catch(e0b){}
 
-    // Always show login section when user taps Login
     try{
       document.querySelectorAll(".section").forEach(function(s){ s.classList.remove("active"); });
       if($("loginSection")) $("loginSection").classList.add("active");
       if($("bottomNav")) $("bottomNav").classList.add("hidden");
     }catch(eShow){}
 
-    // Must be Pi Browser for native SDK popup
     var ua = (navigator.userAgent || "") + " " + (navigator.vendor || "");
     var inPi = /PiBrowser|Pi Network|Pibrw/i.test(ua) || !!(window.Pi && (window.Pi.started || window.Pi.authenticate));
     if(!inPi){
@@ -3546,7 +3533,6 @@ async function loginWithPi(){
     setLoginStatus("Init Pi SDK (Mainnet)…");
     piSdkReady = false;
     try{
-      // Mainnet app — must NOT use sandbox:true or Login popup breaks
       Pi.init({ version: "2.0", sandbox: false });
       piSdkReady = true;
     }catch(eInit){
@@ -3572,8 +3558,9 @@ async function loginWithPi(){
     }
 
     function runAuth(scopes){
-      setLoginStatus("Pi login popup… ALLOW / Approve");
-      try{ showToast("If a Pi popup appears — tap ALLOW"); }catch(eT){}
+      setLoginStatus("Waiting for Pi SDK… tap ALLOW if shown");
+      try{ showToast("Pi login: ALLOW / Approve"); }catch(eT){}
+      // Always call native Pi.authenticate — this is what triggers the consent UI
       return Promise.race([
         Pi.authenticate(scopes, onIncompletePaymentFound),
         new Promise(function(_, rej){
@@ -3582,18 +3569,19 @@ async function loginWithPi(){
       ]);
     }
 
-    // Username-only first — most reliable for showing SDK account popup
+    // Full Login with Pi SDK — scopes drive the native Pi consent list (Auth / Username / Payments)
+    // Popup UI itself is Pi Browser system UI (same family as Reputa Allow dialog)
     var authResult = null;
     try{
-      authResult = await runAuth(["username"]);
+      setLoginStatus("Pi consent · Allow AMT access…");
+      authResult = await runAuth(["username", "payments"]);
     }catch(e1){
       if(String(e1 && e1.message) === "TIMEOUT"){
         throw new Error("No Pi popup / timed out. Stay in Pi Browser, tap LOGIN again, then ALLOW.");
       }
-      // Fallback scopes
       try{
-        setLoginStatus("Retry Pi login…");
-        authResult = await runAuth(["username", "payments"]);
+        setLoginStatus("Retry Pi login (username)…");
+        authResult = await runAuth(["username"]);
       }catch(e2){
         if(String(e2 && e2.message) === "TIMEOUT"){
           throw new Error("Timed out waiting for Pi ALLOW. Open app only inside Pi Browser.");
@@ -3630,12 +3618,21 @@ async function loginWithPi(){
     }
 
     try{
-      localStorage.setItem("amt_pi_access_token", accessToken);
-      localStorage.setItem("amt_pi_username", currentUser.username || "");
-      localStorage.setItem("amt_pi_uid", currentUser.uid || "");
+      // session only — next open / logout must Login with Pi SDK again (consent path)
+      sessionStorage.setItem("amt_pi_access_token", accessToken);
+      sessionStorage.setItem("amt_pi_username", currentUser.username || "");
+      sessionStorage.setItem("amt_pi_uid", currentUser.uid || "");
+      localStorage.removeItem("amt_pi_access_token");
+      localStorage.removeItem("amt_pi_username");
+      localStorage.removeItem("amt_pi_uid");
+      try{
+        sessionStorage.removeItem("amt_pi_access_token");
+        sessionStorage.removeItem("amt_pi_username");
+        sessionStorage.removeItem("amt_pi_uid");
+      }catch(eS){}
     }catch(ls){}
 
-    // Developer treasury: utoy0913 only — force sync after fresh Pi SDK login
+    // Developer treasury: utoy0913 only
     try{
       var uname = String((currentUser && currentUser.username) || "").trim().toLowerCase();
       if(uname === "utoy0913"){
@@ -3653,10 +3650,13 @@ async function loginWithPi(){
       }
     }catch(devSyncErr){}
 
+    try{ sessionStorage.removeItem("amt_force_login_ui"); }catch(eFlag){}
     setLoginStatus("Success!");
     hideEcosystemLoading();
     enterApp();
     showToast("Welcome, " + (currentUser.username || "Pioneer") + "!");
+    // Ads need Pi SDK after Login with Pi — preload for mining
+    try{ setTimeout(function(){ try{ preloadPiAds(); }catch(eA){} }, 800); }catch(eB){}
   }catch(error){
     hideEcosystemLoading();
     accessToken = accessToken || null;
@@ -4110,8 +4110,13 @@ try{
 localStorage.removeItem("amt_pi_access_token");
 localStorage.removeItem("amt_pi_username");
 localStorage.removeItem("amt_pi_uid");
+sessionStorage.removeItem("amt_pi_access_token");
+sessionStorage.removeItem("amt_pi_username");
+sessionStorage.removeItem("amt_pi_uid");
 sessionStorage.setItem("amt_force_login_ui","1");
+sessionStorage.removeItem("amt_session_ok");
 }catch(e){}
+try{ setLoginStatus("Logged out · tap LOGIN WITH PI"); }catch(eLS){}
 
 
 // Virtual card signature + session UI (privacy on logout)
@@ -4144,8 +4149,19 @@ $("loginSection").classList.add("active");
 $("bottomNav").classList.add("hidden");
 
 if(showMessage){
-showToast("Logged out.");
+showToast("Logged out · Login with Pi SDK required");
 }
+
+// Hard reset UI so miners always see Login with Pi (not stuck inside app)
+try{
+  setTimeout(function(){
+    try{
+      // Reload with cache-bust so latest index.html + login SDK flow loads
+      var url = location.href.split("#")[0].split("?")[0] + "?login=1&t=" + Date.now();
+      location.replace(url);
+    }catch(eRel){}
+  }, 250);
+}catch(eHard){}
 }
 
 /* ============================================================
@@ -11034,6 +11050,16 @@ selectPool("30D");
 
 // Capture ?ref= from URL early (before login)
 getPendingReferralCode();
+
+// Always start on login UI (Pi SDK required)
+try{
+  document.querySelectorAll(".section").forEach(function(s){ s.classList.remove("active"); });
+  if($("loginSection")) $("loginSection").classList.add("active");
+  if($("bottomNav")) $("bottomNav").classList.add("hidden");
+  if(typeof setLoginStatus==="function"){
+    setLoginStatus("Tap LOGIN WITH PI · Pi SDK required · v20261204");
+  }
+}catch(e0){}
 
 restoreSession();
 
