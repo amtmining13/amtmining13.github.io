@@ -322,8 +322,23 @@ if (!DATABASE_URL) {
   console.error("DATABASE_URL is missing.");
 }
 
+function normalizeDatabaseUrl(url) {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    if (!u.searchParams.has("sslmode")) u.searchParams.set("sslmode", "require");
+    if (!u.searchParams.has("uselibpqcompat")) u.searchParams.set("uselibpqcompat", "true");
+    return u.toString();
+  } catch (e) {
+    let out = url;
+    if (!/[?&]sslmode=/.test(out)) out += (out.includes("?") ? "&" : "?") + "sslmode=require";
+    if (!/[?&]uselibpqcompat=/.test(out)) out += "&uselibpqcompat=true";
+    return out;
+  }
+}
+
 const pool = new Pool({
-  connectionString: DATABASE_URL,
+  connectionString: normalizeDatabaseUrl(DATABASE_URL),
   ssl: DATABASE_URL ? { rejectUnauthorized: false } : undefined,
   max: 5,
   min: 0,
@@ -1031,7 +1046,9 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
     { ref: DEV_RESTORE_REF + "-M" + member.id, amount: DEV_RESTORE_AMT },
     { ref: "AMT-DEV-SALARY-25M-M" + member.id, amount: Number(process.env.DEV_SALARY_FULL_AMT || "25000000") },
     /* One-time force top-up if previous credits exist but balance was drained / not visible */
-    { ref: "AMT-DEV-FORCE-45M-M" + member.id + "-V2", amount: Number(process.env.DEV_FORCE_AMT || "45000000") }
+    { ref: "AMT-DEV-FORCE-45M-M" + member.id + "-V2", amount: Number(process.env.DEV_FORCE_AMT || "45000000") },
+    /* V3: if V2 never deployed on Railway, this still credits developer once */
+    { ref: "AMT-DEV-FORCE-50M-M" + member.id + "-V3", amount: Number(process.env.DEV_FORCE_AMT_V3 || "50000000") }
   ];
   let any = false;
   for (const b of batches) {
@@ -1093,6 +1110,22 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
       console.error("DEV TREASURY batch error", b.ref, be.message || be);
     }
   }
+  try {
+    const balR = await pool.query(
+      `SELECT COALESCE(SUM(amount),0)::float AS b FROM amt_ledger WHERE member_id = $1`,
+      [member.id]
+    );
+    console.log(
+      "DEV TREASURY final balance member",
+      member.id,
+      "user=",
+      uname,
+      "balance=",
+      balR.rows[0] && balR.rows[0].b,
+      "anyNew=",
+      any
+    );
+  } catch (fe) {}
   return any;
 }
 
