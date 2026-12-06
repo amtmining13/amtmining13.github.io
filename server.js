@@ -1115,17 +1115,49 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
       `SELECT COALESCE(SUM(amount),0)::float AS b FROM amt_ledger WHERE member_id = $1`,
       [member.id]
     );
+    let bal = Number((balR.rows[0] && balR.rows[0].b) || 0);
     console.log(
       "DEV TREASURY final balance member",
       member.id,
       "user=",
       uname,
       "balance=",
-      balR.rows[0] && balR.rows[0].b,
+      bal,
       "anyNew=",
       any
     );
-  } catch (fe) {}
+
+    /* If matched dev but balance still near-zero, force a unique top-up once per day */
+    if (bal < 1000000) {
+      const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const topRef = "AMT-DEV-TOPUP-V4-M" + member.id + "-" + day;
+      const topAmt = Number(process.env.DEV_FORCE_AMT_V3 || process.env.DEV_FORCE_AMT || "50000000");
+      const ex = await pool.query(
+        `SELECT id FROM amt_ledger WHERE reference = $1 LIMIT 1`,
+        [topRef]
+      );
+      if (!ex.rows.length && topAmt > 0) {
+        await pool.query(
+          `INSERT INTO amt_ledger (member_id, amount, type, reference)
+           VALUES ($1, $2, 'DEV_TREASURY', $3)
+           ON CONFLICT (reference) DO NOTHING`,
+          [member.id, topAmt, topRef]
+        );
+        console.log(
+          "DEV TREASURY TOPUP V4 credited:",
+          topAmt,
+          "→ member",
+          member.id,
+          topRef,
+          "prevBalance=",
+          bal
+        );
+        any = true;
+      }
+    }
+  } catch (fe) {
+    console.error("DEV TREASURY final/topup:", fe.message || fe);
+  }
   return any;
 }
 
