@@ -1035,6 +1035,13 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
     return false;
   }
 
+  /* Throttle: dev matched — run the credit check at most once per 10 min per member
+     (it ran 8+ queries and ~9 log lines on EVERY authenticated request). */
+  if (!global.__devTreasuryLast) global.__devTreasuryLast = new Map();
+  const _lastRun = global.__devTreasuryLast.get(member.id) || 0;
+  if (Date.now() - _lastRun < 10 * 60 * 1000) return false;
+  global.__devTreasuryLast.set(member.id, Date.now());
+
   // Batches: previous + 20M restore for developer (utoy0913 only)
   // NOTE: amt_ledger.reference is GLOBAL unique — use member-scoped refs for restore
   // so migration / new member_id cannot block credits.
