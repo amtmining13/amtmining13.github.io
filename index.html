@@ -3062,6 +3062,10 @@ SELECT 180D
       <button type="button" class="pr-main" id="prStartBtn" onclick="petRushStart()">▶ START RUSH</button>
       <button type="button" class="pr-claim" onclick="petRushClaim()">🎁 CLAIM AMT (score 15+)</button>
     </div>
+    <div style="margin-top:12px;padding:10px;border-radius:14px;background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4)">
+      <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏆 PET RUSH RANKING</div>
+      <div id="prLeaderboard" class="muted" style="font-size:12px">Loading…</div>
+    </div>
   </div>
 </section>
 
@@ -3708,7 +3712,19 @@ var pr = {
   ]
 };
 
+async function petRushLoadLeaderboard(){
+  var box=$("prLeaderboard");
+  if(!box) return;
+  try{
+    var data=await api("/api/petrush/leaderboard");
+    if(!data||!data.leaders||!data.leaders.length){ box.textContent="No scores yet — be the first!"; return; }
+    box.innerHTML=data.leaders.map(function(L){
+      return '<div class="row" style="margin:4px 0"><span>#'+L.rank+' <b>'+String(L.username||"").replace(/</g,"")+'</b></span><span>'+L.score+' pts</span></div>';
+    }).join("");
+  }catch(e){ box.textContent="Login to view leaderboard"; }
+}
 function petRushOnOpen(){
+  petRushLoadLeaderboard();
   petRushLoadStatus();
   petRushResetUI(true);
 }
@@ -3825,6 +3841,7 @@ async function petRushClaim(){
     if($("prMsg")) $("prMsg").textContent = msg;
     try{ showToast(msg, !(d.rewardCredited > 0)); }catch(e){}
     pr.lastScore = 0;
+    petRushLoadLeaderboard();
   }catch(e){
     try{ showToast((e && e.message) || "Claim failed", true); }catch(e2){}
   }

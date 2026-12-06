@@ -17149,6 +17149,31 @@ app.get("/api/petrush/status", requireAuth, async (req, res) => {
   }
 });
 
+app.get("/api/petrush/leaderboard", requireAuth, async (req, res) => {
+  try {
+    await ensurePetRushTables();
+    const r = await pool.query(
+      `SELECT p.member_id, MAX(p.score)::int AS score, m.username
+       FROM petrush_plays p
+       JOIN members m ON m.id = p.member_id
+       GROUP BY p.member_id, m.username
+       ORDER BY score DESC
+       LIMIT 20`
+    );
+    res.json({
+      ok: true,
+      leaders: (r.rows || []).map((x, i) => ({
+        rank: i + 1,
+        username: x.username || "Pioneer",
+        score: Number(x.score) || 0
+      }))
+    });
+  } catch (e) {
+    console.error("PETRUSH LB:", e);
+    res.status(500).json({ ok: false, error: e.message || "leaderboard failed" });
+  }
+});
+
 app.post("/api/petrush/complete", requireAuth, async (req, res) => {
   try {
     await ensurePetRushTables();
