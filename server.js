@@ -3156,6 +3156,7 @@ app.get(
           else if (typ === "WAR_UPGRADE") label = "WAR UPGRADE";
           else if (typ === "WAR_REPAIR") label = "WAR REPAIR";
           else if (typ === "WAR_REFUND") label = "WAR REFUND";
+          else if (typ === "WAR_WEEKLY") label = "WAR WEEKLY REWARD";
           else if (typ === "DAILY_GOAL_BONUS") label = "DAILY GOALS BONUS";
           else if (typ === "MISSION" || typ === "MISSION_BONUS") label = "DAILY MISSION";
           else if (typ === "STAKING_PAYOUT") label = "STAKING PAYOUT";
@@ -15402,6 +15403,71 @@ async function warSeasonResetOnce() {
   }
 }
 
+/* ===== WAR weekly reset: every Monday 00:00 UTC, top 3 get in-app AMT, then trophies reset ===== */
+const WAR_WEEKLY_REWARDS = [5000, 3000, 2000];
+function warWeekKey(d) {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dow = (x.getUTCDay() + 6) % 7; // Monday = 0
+  x.setUTCDate(x.getUTCDate() - dow);
+  return x.toISOString().slice(0, 10);
+}
+async function warWeeklyResetTick() {
+  let client;
+  try {
+    await ensureWarTables();
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_marks (name TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_archive (
+      id BIGSERIAL PRIMARY KEY, season TEXT NOT NULL, member_id BIGINT NOT NULL,
+      trophy INT NOT NULL DEFAULT 0, win_streak INT NOT NULL DEFAULT 0,
+      level INT NOT NULL DEFAULT 1, hero_level INT NOT NULL DEFAULT 1,
+      archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const week = warWeekKey(new Date());
+    const mark = "WAR-WEEK-" + week;
+    const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
+    if (have.rows.length) return;
+    const any = await pool.query(`SELECT 1 FROM war_season_marks WHERE name LIKE 'WAR-WEEK-%' LIMIT 1`);
+    if (!any.rows.length) {
+      // First run after deploy: ranking was just reset, so start this week silently (no reward).
+      await pool.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+      console.log("WAR weekly: started week", week);
+      return;
+    }
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
+    const prev = new Date(week + "T00:00:00Z");
+    prev.setUTCDate(prev.getUTCDate() - 7);
+    const prevKey = prev.toISOString().slice(0, 10);
+    await client.query(
+      `INSERT INTO war_season_archive (season, member_id, trophy, win_streak, level, hero_level)
+       SELECT $1, member_id, trophy, win_streak, level, hero_level FROM war_outposts`,
+      ["WEEK-" + prevKey]
+    );
+    const top = await client.query(
+      `SELECT member_id, trophy FROM war_outposts WHERE trophy > 0
+       ORDER BY trophy DESC, level DESC, member_id ASC LIMIT 3`
+    );
+    for (let i = 0; i < top.rows.length; i++) {
+      const row = top.rows[i];
+      await client.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'WAR_WEEKLY', $3)
+         ON CONFLICT (reference) DO NOTHING`,
+        [row.member_id, WAR_WEEKLY_REWARDS[i], "WAR-WEEKLY-" + prevKey + "-R" + (i + 1) + "-M" + row.member_id]
+      );
+    }
+    await client.query(`UPDATE war_outposts SET trophy = 0, win_streak = 0, updated_at = NOW()`);
+    await client.query("COMMIT");
+    console.log("WAR weekly reset done for week", prevKey, "rewarded:", top.rows.map((r) => r.member_id).join(","));
+  } catch (e) {
+    try { if (client) await client.query("ROLLBACK"); } catch (_) {}
+    console.error("WAR weekly reset failed:", e.message || e);
+  } finally {
+    if (client) try { client.release(); } catch (_r) {}
+  }
+}
+
 const WAR_UPGRADE_COST = 0.5; // soft economy pre-value; raise later on Mainnet value
 const WAR_MAX_LEVEL = 999999; // no soft cap until token has value
 const WAR_BASE_HP = 100;
@@ -17275,6 +17341,9 @@ app.post("/api/petrush/complete", requireAuth, async (req, res) => {
 
 
 warSeasonResetOnce().catch((e) => console.error("WAR season reset outer:", e && e.message));
+
+setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
+setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
 
 app.listen(PORT, "0.0.0.0", () => {
       console.log("==================================================");
