@@ -15377,9 +15377,10 @@ const WAR_MAX_LEVEL = 999999; // no soft cap until token has value
 const WAR_BASE_HP = 100;
 const WAR_BASE_DEF = 10;
 
-const WAR_RAID_COOLDOWN_MS = 3 * 60 * 1000; // 3 min between raids
-const WAR_RAIDS_PER_DAY = 12; // max raids per UTC day
-const WAR_SHIELD_MS = 12 * 60 * 60 * 1000; // manual shield duration 12h
+const WAR_RAID_COOLDOWN_MS = 12 * 1000; // 12 sec between raids
+const WAR_RAIDS_PER_DAY = 6; // max raids per UTC day
+const WAR_SHIELD_MS = 6 * 60 * 60 * 1000; // manual shield duration 6h
+const WAR_SHIELD_GAP_MS = 3 * 60 * 60 * 1000; // after a shield ends: 3h with no shield before the next one
 const WAR_SHIELD_PER_DAY = 1; // how many times can activate per UTC day
 
 function warPowerScore(o) {
@@ -15388,6 +15389,11 @@ function warPowerScore(o) {
 function warIsShielded(o) {
   if (!o || !o.shield_until) return false;
   return new Date(o.shield_until).getTime() > Date.now();
+}
+function warShieldGapSeconds(o) {
+  if (!o || !o.shield_until || warIsShielded(o)) return 0;
+  const left = new Date(o.shield_until).getTime() + WAR_SHIELD_GAP_MS - Date.now();
+  return left > 0 ? Math.ceil(left / 1000) : 0;
 }
 function warShieldSeconds(o) {
   if (!warIsShielded(o)) return 0;
@@ -15493,7 +15499,9 @@ app.get("/api/war/status", requireAuth, async (req, res) => {
       upgradeCost: WAR_UPGRADE_COST,
       nextRaidIn,
       shieldSeconds,
-      shieldHours: 12,
+      shieldHours: 6,
+      shieldGapHours: 3,
+      shieldGapSeconds: warShieldGapSeconds(outpost),
       raidsToday: raidsToday,
       raidsLeft: raidsLeft,
       raidsPerDay: WAR_RAIDS_PER_DAY,
@@ -15969,7 +15977,7 @@ app.post("/api/war/shield", requireAuth, async (req, res) => {
         return res.json({ ok: true, outpost: warOutpostPublic(o), message: "Shield already off." });
       }
       const upd = await pool.query(
-        `UPDATE war_outposts SET shield_until = NULL, updated_at = NOW()
+        `UPDATE war_outposts SET shield_until = NOW(), updated_at = NOW()
          WHERE member_id = $1 RETURNING *`,
         [req.member.id]
       );
@@ -15985,6 +15993,15 @@ app.post("/api/war/shield", requireAuth, async (req, res) => {
       return res.status(400).json({
         ok: false,
         error: "Shield already ON · " + Math.ceil(warShieldSeconds(o) / 3600) + "h left. Or turn OFF early."
+      });
+    }
+    const gapSec = warShieldGapSeconds(o);
+    if (gapSec > 0) {
+      const h = Math.floor(gapSec / 3600);
+      const m = Math.ceil((gapSec % 3600) / 60);
+      return res.status(400).json({
+        ok: false,
+        error: "Shield is on cooldown (3h open window after it ends). Available in " + h + "h " + m + "m."
       });
     }
     const today = new Date().toISOString().slice(0, 10);
@@ -16005,7 +16022,7 @@ app.post("/api/war/shield", requireAuth, async (req, res) => {
     res.json({
       ok: true,
       outpost: warOutpostPublic(upd.rows[0]),
-      message: "🛡️ Shield ON for 12 hours. Base protected. Cannot raid while shielded."
+      message: "🛡️ Shield ON for 6 hours. Base protected. Cannot raid while shielded."
     });
   } catch (e) {
     console.error("WAR SHIELD:", e);

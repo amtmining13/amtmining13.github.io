@@ -2371,10 +2371,10 @@ SELECT 180D
     </div>
     <div class="muted" style="margin-top:10px;font-size:11px;text-align:center" id="warRaidCd">Raid ready</div>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-      <button type="button" class="secondary" id="warShieldOnBtn" onclick="warShield('on')">🛡️ SHIELD ON (12h)</button>
+      <button type="button" class="secondary" id="warShieldOnBtn" onclick="warShield('on')">🛡️ SHIELD ON (6h)</button>
       <button type="button" class="secondary" id="warShieldOffBtn" onclick="warShield('off')">Shield OFF</button>
     </div>
-    <div class="muted" style="font-size:10px;margin-top:6px;text-align:center">Optional · 1x per day · for work/sleep · cannot raid while ON</div>
+    <div class="muted" style="font-size:10px;margin-top:6px;text-align:center">Optional · 6h shield · 1x per day · then 3h open · cannot raid while ON</div>
   </div>
 
   <div class="card" style="border:1px solid rgba(52,211,153,.3)">
@@ -4936,7 +4936,7 @@ async function loadWarStatus(){
     });
     if($("warRaidCd")){
       const left = d.raidsLeft != null ? d.raidsLeft : "?";
-      const per = d.raidsPerDay != null ? d.raidsPerDay : 12;
+      const per = d.raidsPerDay != null ? d.raidsPerDay : 6;
       const streak = (d.outpost && d.outpost.winStreak) ? d.outpost.winStreak : 0;
       const streakTxt = streak > 0 ? (" · 🔥 Streak " + streak) : "";
       let shieldTxt = "";
@@ -4949,7 +4949,7 @@ async function loadWarStatus(){
         const sec = d.nextRaidIn;
         const m = Math.floor(sec/60);
         const s = sec % 60;
-        $("warRaidCd").textContent = "⏳ Cooldown " + m + "m " + s + "s · " + left + "/" + per + streakTxt + shieldTxt;
+        $("warRaidCd").textContent = "⏳ Cooldown " + (m > 0 ? m + "m " : "") + s + "s · " + left + "/" + per + streakTxt + shieldTxt;
       } else if (Number(left) <= 0) {
         $("warRaidCd").textContent = "🛑 Daily limit " + per + streakTxt + shieldTxt;
       } else {
@@ -4958,7 +4958,7 @@ async function loadWarStatus(){
       const shOn = d.shieldSeconds > 0;
       if($("warShieldOnBtn")){
         $("warShieldOnBtn").style.opacity = shOn ? "0.55" : "1";
-        $("warShieldOnBtn").textContent = shOn ? "🛡️ SHIELD ACTIVE" : "🛡️ SHIELD ON (12h)";
+        $("warShieldOnBtn").textContent = shOn ? "🛡️ SHIELD ACTIVE" : "🛡️ SHIELD ON (6h)";
       }
       if($("warShieldOffBtn")){
         $("warShieldOffBtn").style.borderColor = shOn ? "rgba(52,211,153,.5)" : "";
