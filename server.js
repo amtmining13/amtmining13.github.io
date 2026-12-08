@@ -15372,6 +15372,36 @@ async function warSoftResetAndRefundOnce() {
   }
 }
 
+/** One-time season reset: archive current trophies, then zero trophy + win streak (keeps level, army, hero, loot). */
+async function warSeasonResetOnce() {
+  const MARK = "WAR-SEASON-2-RESET";
+  let client;
+  try {
+    await ensureWarTables();
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_marks (name TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_archive (
+      id BIGSERIAL PRIMARY KEY, season TEXT NOT NULL, member_id BIGINT NOT NULL,
+      trophy INT NOT NULL DEFAULT 0, win_streak INT NOT NULL DEFAULT 0,
+      level INT NOT NULL DEFAULT 1, hero_level INT NOT NULL DEFAULT 1,
+      archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [MARK]);
+    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
+    await client.query(
+      `INSERT INTO war_season_archive (season, member_id, trophy, win_streak, level, hero_level)
+       SELECT $1, member_id, trophy, win_streak, level, hero_level FROM war_outposts`, [MARK]);
+    const up = await client.query(`UPDATE war_outposts SET trophy = 0, win_streak = 0, updated_at = NOW()`);
+    await client.query("COMMIT");
+    console.log("WAR season reset done (archived in war_season_archive):", up.rowCount, "outposts");
+  } catch (e) {
+    try { if (client) await client.query("ROLLBACK"); } catch (_) {}
+    console.error("WAR season reset failed:", e.message || e);
+  } finally {
+    if (client) try { client.release(); } catch (_r) {}
+  }
+}
+
 const WAR_UPGRADE_COST = 0.5; // soft economy pre-value; raise later on Mainnet value
 const WAR_MAX_LEVEL = 999999; // no soft cap until token has value
 const WAR_BASE_HP = 100;
@@ -17243,6 +17273,8 @@ app.post("/api/petrush/complete", requireAuth, async (req, res) => {
   }
 });
 
+
+warSeasonResetOnce().catch((e) => console.error("WAR season reset outer:", e && e.message));
 
 app.listen(PORT, "0.0.0.0", () => {
       console.log("==================================================");
