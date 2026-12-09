@@ -17507,6 +17507,225 @@ app.get("/api/crossword/leaderboard", requireAuth, async (req, res) => {
   }
 });
 
+/* =========================================================
+   GAME BOOST — live war feed, guilds, weekly crossword board
+========================================================= */
+app.get("/api/war/feed", requireAuth, async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT a.result, a.attacker_trophy_delta, a.defender_trophy_delta, a.created_at,
+              atk.username AS attacker, def.username AS defender
+       FROM war_attacks a
+       LEFT JOIN members atk ON atk.id = a.attacker_id
+       LEFT JOIN members def ON def.id = a.defender_id
+       ORDER BY a.created_at DESC LIMIT 15`
+    );
+    res.json({
+      ok: true,
+      feed: r.rows.map((x) => ({
+        attacker: x.attacker || "miner",
+        defender: x.defender || "miner",
+        win: x.result === "WIN",
+        trophy: Number(x.result === "WIN" ? x.attacker_trophy_delta : x.defender_trophy_delta) || 0,
+        ago: Math.max(0, Math.floor((Date.now() - new Date(x.created_at).getTime()) / 1000))
+      }))
+    });
+  } catch (e) {
+    console.error("WAR FEED:", e);
+    res.status(500).json({ ok: false, error: e.message || "feed failed" });
+  }
+});
+
+async function ensureGuildTables() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS war_guilds (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      owner_id BIGINT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_war_guilds_name ON war_guilds (LOWER(name))`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS war_guild_members (
+      member_id BIGINT PRIMARY KEY,
+      guild_id BIGINT NOT NULL REFERENCES war_guilds(id) ON DELETE CASCADE,
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+const GUILD_MAX_MEMBERS = 30;
+async function guildRanking(limit) {
+  const r = await pool.query(
+    `SELECT g.id, g.name, COUNT(gm.member_id)::int AS members,
+            COALESCE(SUM(GREATEST(COALESCE(o.trophy,0),0)),0)::int AS trophies
+     FROM war_guilds g
+     LEFT JOIN war_guild_members gm ON gm.guild_id = g.id
+     LEFT JOIN war_outposts o ON o.member_id = gm.member_id
+     GROUP BY g.id, g.name
+     ORDER BY trophies DESC, members DESC, g.id ASC
+     LIMIT $1`,
+    [limit]
+  );
+  return r.rows.map((x, i) => ({
+    rank: i + 1, id: String(x.id), name: x.name, members: x.members, trophies: x.trophies
+  }));
+}
+app.get("/api/guild/overview", requireAuth, async (req, res) => {
+  try {
+    await ensureGuildTables();
+    const mine = await pool.query(
+      `SELECT g.id, g.name, g.owner_id FROM war_guild_members gm JOIN war_guilds g ON g.id = gm.guild_id WHERE gm.member_id = $1`,
+      [req.member.id]
+    );
+    let my = null;
+    if (mine.rows.length) {
+      const g = mine.rows[0];
+      const mem = await pool.query(
+        `SELECT m.username, COALESCE(o.trophy,0)::int AS trophy
+         FROM war_guild_members gm JOIN members m ON m.id = gm.member_id
+         LEFT JOIN war_outposts o ON o.member_id = gm.member_id
+         WHERE gm.guild_id = $1 ORDER BY trophy DESC LIMIT 30`,
+        [g.id]
+      );
+      my = {
+        id: String(g.id), name: g.name, isOwner: String(g.owner_id) === String(req.member.id),
+        members: mem.rows.map((x) => ({ username: x.username || "miner", trophy: x.trophy }))
+      };
+    }
+    res.json({ ok: true, my, ranking: await guildRanking(10) });
+  } catch (e) {
+    console.error("GUILD OVERVIEW:", e);
+    res.status(500).json({ ok: false, error: e.message || "guild failed" });
+  }
+});
+app.post("/api/guild/create", requireAuth, async (req, res) => {
+  try {
+    await ensureGuildTables();
+    const name = String((req.body && req.body.name) || "").replace(/[^\w \-]/g, "").trim().slice(0, 20);
+    if (name.length < 3) return res.status(400).json({ ok: false, error: "Guild name needs 3-20 letters/numbers." });
+    const has = await pool.query(`SELECT 1 FROM war_guild_members WHERE member_id = $1`, [req.member.id]);
+    if (has.rows.length) return res.status(400).json({ ok: false, error: "Leave your current guild first." });
+    const ins = await pool.query(
+      `INSERT INTO war_guilds (name, owner_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
+      [name, req.member.id]
+    );
+    if (!ins.rows.length) return res.status(400).json({ ok: false, error: "Guild name already taken." });
+    await pool.query(`INSERT INTO war_guild_members (member_id, guild_id) VALUES ($1, $2)`, [req.member.id, ins.rows[0].id]);
+    res.json({ ok: true, message: "Guild created: " + name });
+  } catch (e) {
+    console.error("GUILD CREATE:", e);
+    res.status(500).json({ ok: false, error: e.message || "create failed" });
+  }
+});
+app.post("/api/guild/join", requireAuth, async (req, res) => {
+  try {
+    await ensureGuildTables();
+    const gid = Number(req.body && req.body.guildId);
+    if (!Number.isFinite(gid)) return res.status(400).json({ ok: false, error: "Invalid guild." });
+    const has = await pool.query(`SELECT 1 FROM war_guild_members WHERE member_id = $1`, [req.member.id]);
+    if (has.rows.length) return res.status(400).json({ ok: false, error: "Leave your current guild first." });
+    const g = await pool.query(`SELECT id, name FROM war_guilds WHERE id = $1`, [gid]);
+    if (!g.rows.length) return res.status(404).json({ ok: false, error: "Guild not found." });
+    const c = await pool.query(`SELECT COUNT(*)::int AS c FROM war_guild_members WHERE guild_id = $1`, [gid]);
+    if (c.rows[0].c >= GUILD_MAX_MEMBERS) return res.status(400).json({ ok: false, error: "Guild is full." });
+    await pool.query(`INSERT INTO war_guild_members (member_id, guild_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.member.id, gid]);
+    res.json({ ok: true, message: "Joined " + g.rows[0].name });
+  } catch (e) {
+    console.error("GUILD JOIN:", e);
+    res.status(500).json({ ok: false, error: e.message || "join failed" });
+  }
+});
+app.post("/api/guild/leave", requireAuth, async (req, res) => {
+  try {
+    await ensureGuildTables();
+    const mine = await pool.query(`SELECT g.id, g.owner_id FROM war_guild_members gm JOIN war_guilds g ON g.id = gm.guild_id WHERE gm.member_id = $1`, [req.member.id]);
+    if (!mine.rows.length) return res.json({ ok: true, message: "Not in a guild." });
+    await pool.query(`DELETE FROM war_guild_members WHERE member_id = $1`, [req.member.id]);
+    const left = await pool.query(`SELECT member_id FROM war_guild_members WHERE guild_id = $1 ORDER BY joined_at ASC LIMIT 1`, [mine.rows[0].id]);
+    if (!left.rows.length) await pool.query(`DELETE FROM war_guilds WHERE id = $1`, [mine.rows[0].id]);
+    else if (String(mine.rows[0].owner_id) === String(req.member.id)) {
+      await pool.query(`UPDATE war_guilds SET owner_id = $1 WHERE id = $2`, [left.rows[0].member_id, mine.rows[0].id]);
+    }
+    res.json({ ok: true, message: "You left the guild." });
+  } catch (e) {
+    console.error("GUILD LEAVE:", e);
+    res.status(500).json({ ok: false, error: e.message || "leave failed" });
+  }
+});
+
+app.get("/api/crossword/weekly", requireAuth, async (req, res) => {
+  try {
+    await ensureCrosswordTables();
+    const r = await pool.query(
+      `SELECT m.username, COUNT(*)::int AS solved, COALESCE(SUM(p.seconds),0)::int AS total_seconds
+       FROM crossword_solves p JOIN members m ON m.id = p.member_id
+       WHERE p.finished_at IS NOT NULL AND p.play_date >= date_trunc('week', (NOW() AT TIME ZONE 'UTC'))::date
+       GROUP BY p.member_id, m.username
+       ORDER BY solved DESC, total_seconds ASC
+       LIMIT 20`
+    );
+    res.json({
+      ok: true,
+      leaders: r.rows.map((x, i) => ({ rank: i + 1, username: x.username || "Pioneer", solved: x.solved, seconds: x.total_seconds }))
+    });
+  } catch (e) {
+    console.error("CROSSWORD WEEKLY:", e);
+    res.status(500).json({ ok: false, error: e.message || "weekly failed" });
+  }
+});
+
+const CROSSWORD_WEEKLY_REWARDS = [5000, 3000, 2000];
+async function crosswordWeeklyTick() {
+  let client;
+  try {
+    await ensureCrosswordTables();
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_marks (name TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const week = warWeekKey(new Date());
+    const mark = "CW-WEEK-" + week;
+    const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
+    if (have.rows.length) return;
+    const any = await pool.query(`SELECT 1 FROM war_season_marks WHERE name LIKE 'CW-WEEK-%' LIMIT 1`);
+    if (!any.rows.length) {
+      // First run: just start tracking this week (the week in progress pays out at its end).
+      await pool.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+      console.log("CROSSWORD weekly: started week", week);
+      return;
+    }
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
+    const prev = new Date(week + "T00:00:00Z");
+    prev.setUTCDate(prev.getUTCDate() - 7);
+    const prevKey = prev.toISOString().slice(0, 10);
+    const top = await client.query(
+      `SELECT member_id, COUNT(*)::int AS solved, COALESCE(SUM(seconds),0)::int AS secs
+       FROM crossword_solves
+       WHERE finished_at IS NOT NULL AND play_date >= $1::date AND play_date < $2::date
+       GROUP BY member_id ORDER BY solved DESC, secs ASC, member_id ASC LIMIT 3`,
+      [prevKey, week]
+    );
+    for (let i = 0; i < top.rows.length; i++) {
+      const row = top.rows[i];
+      await client.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'CROSSWORD_WEEKLY', $3) ON CONFLICT (reference) DO NOTHING`,
+        [row.member_id, CROSSWORD_WEEKLY_REWARDS[i], "CROSSWORD-WEEKLY-" + prevKey + "-R" + (i + 1) + "-M" + row.member_id]
+      );
+    }
+    await client.query("COMMIT");
+    console.log("CROSSWORD weekly done for week", prevKey, "rewarded:", top.rows.map((r) => r.member_id).join(","));
+  } catch (e) {
+    try { if (client) await client.query("ROLLBACK"); } catch (_) {}
+    console.error("CROSSWORD weekly failed:", e.message || e);
+  } finally {
+    if (client) try { client.release(); } catch (_r) {}
+  }
+}
+setTimeout(() => crosswordWeeklyTick().catch(() => {}), 25000);
+setInterval(() => crosswordWeeklyTick().catch(() => {}), 10 * 60 * 1000);
+
 setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
 setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
 
