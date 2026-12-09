@@ -17675,6 +17675,57 @@ app.get("/api/crossword/weekly", requireAuth, async (req, res) => {
   }
 });
 
+const CROSSWORD_WEEKLY_REWARDS = [5000, 3000, 2000];
+async function crosswordWeeklyTick() {
+  let client;
+  try {
+    await ensureCrosswordTables();
+    await pool.query(`CREATE TABLE IF NOT EXISTS war_season_marks (name TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const week = warWeekKey(new Date());
+    const mark = "CW-WEEK-" + week;
+    const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
+    if (have.rows.length) return;
+    const any = await pool.query(`SELECT 1 FROM war_season_marks WHERE name LIKE 'CW-WEEK-%' LIMIT 1`);
+    if (!any.rows.length) {
+      // First run: just start tracking this week (the week in progress pays out at its end).
+      await pool.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+      console.log("CROSSWORD weekly: started week", week);
+      return;
+    }
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
+    const prev = new Date(week + "T00:00:00Z");
+    prev.setUTCDate(prev.getUTCDate() - 7);
+    const prevKey = prev.toISOString().slice(0, 10);
+    const top = await client.query(
+      `SELECT member_id, COUNT(*)::int AS solved, COALESCE(SUM(seconds),0)::int AS secs
+       FROM crossword_solves
+       WHERE finished_at IS NOT NULL AND play_date >= $1::date AND play_date < $2::date
+       GROUP BY member_id ORDER BY solved DESC, secs ASC, member_id ASC LIMIT 3`,
+      [prevKey, week]
+    );
+    for (let i = 0; i < top.rows.length; i++) {
+      const row = top.rows[i];
+      await client.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'CROSSWORD_WEEKLY', $3) ON CONFLICT (reference) DO NOTHING`,
+        [row.member_id, CROSSWORD_WEEKLY_REWARDS[i], "CROSSWORD-WEEKLY-" + prevKey + "-R" + (i + 1) + "-M" + row.member_id]
+      );
+    }
+    await client.query("COMMIT");
+    console.log("CROSSWORD weekly done for week", prevKey, "rewarded:", top.rows.map((r) => r.member_id).join(","));
+  } catch (e) {
+    try { if (client) await client.query("ROLLBACK"); } catch (_) {}
+    console.error("CROSSWORD weekly failed:", e.message || e);
+  } finally {
+    if (client) try { client.release(); } catch (_r) {}
+  }
+}
+setTimeout(() => crosswordWeeklyTick().catch(() => {}), 25000);
+setInterval(() => crosswordWeeklyTick().catch(() => {}), 10 * 60 * 1000);
+
 setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
 setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
 
