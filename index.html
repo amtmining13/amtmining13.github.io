@@ -3075,15 +3075,15 @@ SELECT 180D
     <div style="text-align:center;position:relative;margin-bottom:8px">
       <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
       <div style="font-size:15px;font-weight:800;color:#ffd64e">🧩 CROSSWORD BATTLE</div>
-      <div class="muted" style="font-size:10px">Daily puzzle · fastest solve ranks first · +5 AMT once a day</div>
+      <div class="muted" style="font-size:10px">Non-stop puzzles · most solved today ranks first · +5 AMT first solve daily</div>
     </div>
     <div style="text-align:center;font-weight:800;color:#ffd64e;font-size:13px;margin-bottom:6px">⏱ <span id="cwTime">0:00</span></div>
     <div id="cwGridWrap" style="overflow-x:auto;text-align:center"></div>
     <div id="cwMsg" style="text-align:center;min-height:20px;font-weight:800;color:#ffd64e;font-size:12px;margin:8px 0">Loading…</div>
     <div id="cwClues" style="font-size:12px;line-height:1.5"></div>
-    <button type="button" id="cwSubmit" onclick="cwSubmit()" style="width:100%;margin-top:10px;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:14px;color:#111;background:linear-gradient(90deg,#fbbf24,#a855f7)">✅ CHECK ANSWERS</button>
+    <button type="button" id="cwSubmit" style="width:100%;margin-top:10px;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:14px;color:#111;background:linear-gradient(90deg,#fbbf24,#a855f7)">✅ CHECK ANSWERS</button>
     <div style="margin-top:12px;padding:10px;border-radius:14px;background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4)">
-      <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏆 TODAY'S FASTEST</div>
+      <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏆 TODAY'S TOP SOLVERS</div>
       <div id="cwBoard" class="muted" style="font-size:12px">Loading…</div>
     </div>
   </div>
@@ -3850,19 +3850,14 @@ async function wordOnOpen(){
   cwLoadBoard();
   try{
     var d=await api("/api/crossword/start",{method:"POST",body:JSON.stringify({})});
-    if(d.solved){
-      cw.solved=true; cw.puzzle=null;
-      $("cwGridWrap").innerHTML=""; $("cwClues").innerHTML="";
-      $("cwTime").textContent=cwFmt(d.seconds||0);
-      $("cwSubmit").style.display="none";
-      msg.textContent="✅ Solved today in "+cwFmt(d.seconds||0)+" · come back tomorrow!";
-      return;
-    }
     cw.solved=false; cw.puzzle=d.puzzle; cw.cells={};
     cw.t0=Date.now()-((d.elapsed||0)*1000);
     $("cwSubmit").style.display="";
+    $("cwSubmit").textContent="✅ CHECK ANSWERS";
+    $("cwSubmit").onclick=cwSubmit;
     cwRender();
-    msg.textContent="Fill the words, then tap CHECK ANSWERS";
+    msg.textContent="Solved today: "+(d.solvedToday||0)+" · fill the words, then CHECK ANSWERS";
+    cwStopTimer();
     cw.timer=setInterval(function(){ $("cwTime").textContent=cwFmt((Date.now()-cw.t0)/1000); },1000);
   }catch(e){ if(msg) msg.textContent=(e&&e.message)||"Login to play"; }
 }
@@ -3926,8 +3921,9 @@ async function cwSubmit(){
     if(d.solved){
       cw.solved=true; cwStopTimer();
       $("cwTime").textContent=cwFmt(d.seconds||0);
-      $("cwSubmit").style.display="none";
-      $("cwMsg").textContent=d.message||"Solved!";
+      $("cwSubmit").textContent="➡️ NEXT PUZZLE";
+      $("cwSubmit").onclick=wordOnOpen;
+      $("cwMsg").textContent=(d.message||"Solved!")+" · solved today: "+(d.solvedToday||0);
       try{ showToast(d.message||"Solved!"); }catch(e){}
       cwLoadBoard();
     }else{
@@ -3941,7 +3937,7 @@ async function cwLoadBoard(){
     var d=await api("/api/crossword/leaderboard");
     if(!d||!d.leaders||!d.leaders.length){ box.textContent="No one has solved it yet — be first!"; return; }
     box.innerHTML=d.leaders.map(function(L){
-      return '<div class="row" style="margin:4px 0"><span>#'+L.rank+' <b>'+String(L.username||"").replace(/</g,"")+'</b></span><span>'+cwFmt(L.seconds)+'</span></div>';
+      return '<div class="row" style="margin:4px 0"><span>#'+L.rank+' <b>'+String(L.username||"").replace(/</g,"")+'</b></span><span>'+L.solved+' solved · '+cwFmt(L.seconds)+'</span></div>';
     }).join("");
   }catch(e){ box.textContent="Login to view ranking"; }
 }
