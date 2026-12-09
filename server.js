@@ -15866,7 +15866,7 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
     let stealE = win ? Math.max(0, Math.floor(elixirLoot * 0.35) - vault * 4) : 0;
     // Dev outpost REFLEX (utoy0913): hard counter farming while BC
     const defUname = String(tgtMem.rows[0].username || "").trim().toLowerCase();
-    const REFLEX_OUTPOSTS = ["utoy0913", "emalynagcaoili", "yeyeramil"];
+    const REFLEX_OUTPOSTS = []; // reflex disabled for everyone (fair play for all miners)
     const isDevOutpost = REFLEX_OUTPOSTS.includes(defUname);
     let reflexDmg = 0;
     let reflexNote = "";
