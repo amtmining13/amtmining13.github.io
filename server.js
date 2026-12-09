@@ -3163,6 +3163,7 @@ app.get(
           else if (typ === "WAR_UPGRADE") label = "WAR UPGRADE";
           else if (typ === "WAR_REPAIR") label = "WAR REPAIR";
           else if (typ === "WAR_REFUND") label = "WAR REFUND";
+          else if (typ === "CROSSWORD") label = "CROSSWORD BATTLE";
           else if (typ === "WAR_WEEKLY") label = "WAR WEEKLY REWARD";
           else if (typ === "DAILY_GOAL_BONUS") label = "DAILY GOALS BONUS";
           else if (typ === "MISSION" || typ === "MISSION_BONUS") label = "DAILY MISSION";
@@ -17349,6 +17350,153 @@ app.post("/api/petrush/complete", requireAuth, async (req, res) => {
 
 
 warSeasonResetOnce().catch((e) => console.error("WAR season reset outer:", e && e.message));
+
+
+/* =========================================================
+   AMT CROSSWORD BATTLE — daily puzzle, fastest solve wins ranking
+   Reward: CROSSWORD_REWARD in-app AMT once per day when solved.
+========================================================= */
+const CROSSWORD_PUZZLES = require("./crossword_puzzles.json");
+const CROSSWORD_REWARD = 5;
+async function ensureCrosswordTables() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS crossword_plays (
+      id BIGSERIAL PRIMARY KEY,
+      member_id BIGINT NOT NULL,
+      play_date DATE NOT NULL,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      finished_at TIMESTAMPTZ,
+      seconds INT,
+      mistakes INT NOT NULL DEFAULT 0,
+      UNIQUE (member_id, play_date)
+    )
+  `);
+}
+function crosswordToday() {
+  const day = Math.floor(Date.now() / 86400000);
+  const idx = day % CROSSWORD_PUZZLES.length;
+  return { date: new Date().toISOString().slice(0, 10), puzzle: CROSSWORD_PUZZLES[idx] };
+}
+function crosswordPublic(p) {
+  return {
+    rows: p.rows,
+    cols: p.cols,
+    entries: p.entries.map((e) => ({ n: e.n, dir: e.dir, row: e.row, col: e.col, len: e.len, clue: e.clue }))
+  };
+}
+
+app.post("/api/crossword/start", requireAuth, async (req, res) => {
+  try {
+    await ensureCrosswordTables();
+    const { date, puzzle } = crosswordToday();
+    await pool.query(
+      `INSERT INTO crossword_plays (member_id, play_date) VALUES ($1, $2::date)
+       ON CONFLICT (member_id, play_date) DO NOTHING`,
+      [req.member.id, date]
+    );
+    const r = await pool.query(
+      `SELECT started_at, finished_at, seconds FROM crossword_plays WHERE member_id = $1 AND play_date = $2::date`,
+      [req.member.id, date]
+    );
+    const row = r.rows[0];
+    const solved = !!(row && row.finished_at);
+    res.json({
+      ok: true,
+      date,
+      solved,
+      seconds: solved ? row.seconds : null,
+      reward: CROSSWORD_REWARD,
+      elapsed: row ? Math.max(0, Math.floor((Date.now() - new Date(row.started_at).getTime()) / 1000)) : 0,
+      puzzle: solved ? null : crosswordPublic(puzzle)
+    });
+  } catch (e) {
+    console.error("CROSSWORD START:", e);
+    res.status(500).json({ ok: false, error: e.message || "start failed" });
+  }
+});
+
+app.post("/api/crossword/submit", requireAuth, async (req, res) => {
+  try {
+    await ensureCrosswordTables();
+    const { date, puzzle } = crosswordToday();
+    const given = req.body && typeof req.body.answers === "object" && req.body.answers ? req.body.answers : {};
+    const r = await pool.query(
+      `SELECT started_at, finished_at FROM crossword_plays WHERE member_id = $1 AND play_date = $2::date`,
+      [req.member.id, date]
+    );
+    if (!r.rows.length) return res.status(400).json({ ok: false, error: "Start the puzzle first." });
+    if (r.rows[0].finished_at) return res.json({ ok: true, alreadySolved: true, message: "Already solved today." });
+    const wrong = [];
+    for (const e of puzzle.entries) {
+      const key = e.n + e.dir;
+      const a = String(given[key] || "").toUpperCase().replace(/[^A-Z]/g, "");
+      if (a !== e.answer) wrong.push(key);
+    }
+    if (wrong.length) {
+      await pool.query(
+        `UPDATE crossword_plays SET mistakes = mistakes + 1 WHERE member_id = $1 AND play_date = $2::date`,
+        [req.member.id, date]
+      );
+      return res.json({ ok: true, solved: false, wrong, message: wrong.length + " word(s) still wrong." });
+    }
+    const seconds = Math.max(1, Math.floor((Date.now() - new Date(r.rows[0].started_at).getTime()) / 1000));
+    const upd = await pool.query(
+      `UPDATE crossword_plays SET finished_at = NOW(), seconds = $3
+       WHERE member_id = $1 AND play_date = $2::date AND finished_at IS NULL`,
+      [req.member.id, date, seconds]
+    );
+    let credited = 0;
+    if (upd.rowCount) {
+      const ref = "AMT-CROSSWORD-" + date + "-M" + req.member.id;
+      const ins = await pool.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'CROSSWORD', $3) ON CONFLICT (reference) DO NOTHING`,
+        [req.member.id, CROSSWORD_REWARD, ref]
+      );
+      if (ins.rowCount) credited = CROSSWORD_REWARD;
+    }
+    const balance = await getBalance(req.member.id);
+    res.json({
+      ok: true,
+      solved: true,
+      seconds,
+      rewardCredited: credited,
+      balance,
+      message: "Solved in " + seconds + "s" + (credited ? " · +" + credited + " AMT" : "")
+    });
+  } catch (e) {
+    console.error("CROSSWORD SUBMIT:", e);
+    res.status(500).json({ ok: false, error: e.message || "submit failed" });
+  }
+});
+
+app.get("/api/crossword/leaderboard", requireAuth, async (req, res) => {
+  try {
+    await ensureCrosswordTables();
+    const { date } = crosswordToday();
+    const r = await pool.query(
+      `SELECT p.seconds, p.mistakes, m.username
+       FROM crossword_plays p JOIN members m ON m.id = p.member_id
+       WHERE p.play_date = $1::date AND p.finished_at IS NOT NULL
+       ORDER BY p.seconds ASC, p.mistakes ASC, p.finished_at ASC
+       LIMIT 20`,
+      [date]
+    );
+    res.json({
+      ok: true,
+      date,
+      leaders: r.rows.map((x, i) => ({
+        rank: i + 1,
+        username: x.username || "Pioneer",
+        seconds: Number(x.seconds) || 0,
+        mistakes: Number(x.mistakes) || 0
+      }))
+    });
+  } catch (e) {
+    console.error("CROSSWORD LB:", e);
+    res.status(500).json({ ok: false, error: e.message || "leaderboard failed" });
+  }
+});
 
 setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
 setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
