@@ -3070,6 +3070,25 @@ SELECT 180D
   </div>
 </section>
 
+<section id="wordSection" class="section">
+  <div style="max-width:380px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box">
+    <div style="text-align:center;position:relative;margin-bottom:8px">
+      <button type="button" onclick="showSection('miningSection')" style="position:absolute;left:0;top:0;padding:6px 10px;border:0;border-radius:10px;font-size:11px;font-weight:700;color:#fff;background:#2a1a44">← EXIT</button>
+      <div style="font-size:15px;font-weight:800;color:#ffd64e">🧩 CROSSWORD BATTLE</div>
+      <div class="muted" style="font-size:10px">Daily puzzle · fastest solve ranks first · +5 AMT once a day</div>
+    </div>
+    <div style="text-align:center;font-weight:800;color:#ffd64e;font-size:13px;margin-bottom:6px">⏱ <span id="cwTime">0:00</span></div>
+    <div id="cwGridWrap" style="overflow-x:auto;text-align:center"></div>
+    <div id="cwMsg" style="text-align:center;min-height:20px;font-weight:800;color:#ffd64e;font-size:12px;margin:8px 0">Loading…</div>
+    <div id="cwClues" style="font-size:12px;line-height:1.5"></div>
+    <button type="button" id="cwSubmit" onclick="cwSubmit()" style="width:100%;margin-top:10px;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:14px;color:#111;background:linear-gradient(90deg,#fbbf24,#a855f7)">✅ CHECK ANSWERS</button>
+    <div style="margin-top:12px;padding:10px;border-radius:14px;background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4)">
+      <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏆 TODAY'S FASTEST</div>
+      <div id="cwBoard" class="muted" style="font-size:12px">Loading…</div>
+    </div>
+  </div>
+</section>
+
 <section id="tetrisSection" class="section">
   <div style="max-width:340px;margin:0 auto;padding:8px 10px 20px;box-sizing:border-box">
     <div style="text-align:center;position:relative;margin-bottom:8px">
@@ -3200,6 +3219,10 @@ Open Coixa to swap and add liquidity for on-chain AMT pairs. In-app mining AMT i
 </button>
 <button class="nav-btn" data-section="partnersSection" onclick="showSection('partnersSection',this)">
 <span class="icon">🏪</span>Partners
+</button>
+
+<button class="nav-btn" data-section="wordSection" onclick="showSection('wordSection',this)">
+<span class="icon">🧩</span>Words
 </button>
 
 <button class="nav-btn" onclick="showSection('profileSection',this)">
@@ -3817,6 +3840,112 @@ function petRushEnd(reason){
   if($("prMsg")) $("prMsg").textContent = (reason || "Rush over") + " · Score " + pr.lastScore + (pr.lastScore >= 15 ? " · CLAIM AMT" : " · need 15+");
   try{ showToast("Rush over · score " + pr.lastScore); }catch(e){}
 }
+/* ========== CROSSWORD BATTLE ========== */
+var cw = { puzzle:null, cells:{}, timer:null, t0:0, solved:false, sel:null };
+function cwFmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
+function cwStopTimer(){ if(cw.timer){ clearInterval(cw.timer); cw.timer=null; } }
+async function wordOnOpen(){
+  cwStopTimer();
+  var msg=$("cwMsg"); if(msg) msg.textContent="Loading…";
+  cwLoadBoard();
+  try{
+    var d=await api("/api/crossword/start",{method:"POST",body:JSON.stringify({})});
+    if(d.solved){
+      cw.solved=true; cw.puzzle=null;
+      $("cwGridWrap").innerHTML=""; $("cwClues").innerHTML="";
+      $("cwTime").textContent=cwFmt(d.seconds||0);
+      $("cwSubmit").style.display="none";
+      msg.textContent="✅ Solved today in "+cwFmt(d.seconds||0)+" · come back tomorrow!";
+      return;
+    }
+    cw.solved=false; cw.puzzle=d.puzzle; cw.cells={};
+    cw.t0=Date.now()-((d.elapsed||0)*1000);
+    $("cwSubmit").style.display="";
+    cwRender();
+    msg.textContent="Fill the words, then tap CHECK ANSWERS";
+    cw.timer=setInterval(function(){ $("cwTime").textContent=cwFmt((Date.now()-cw.t0)/1000); },1000);
+  }catch(e){ if(msg) msg.textContent=(e&&e.message)||"Login to play"; }
+}
+function cwRender(){
+  var p=cw.puzzle; if(!p) return;
+  var cell={}, nums={};
+  p.entries.forEach(function(e){
+    nums[e.row+","+e.col]=e.n;
+    for(var i=0;i<e.len;i++){
+      var r=e.row+(e.dir==="D"?i:0), c=e.col+(e.dir==="A"?i:0);
+      cell[r+","+c]=true;
+    }
+  });
+  var html='<div style="display:inline-block">';
+  for(var r=0;r<p.rows;r++){
+    html+='<div style="display:flex">';
+    for(var c=0;c<p.cols;c++){
+      var k=r+","+c;
+      if(!cell[k]){ html+='<div style="width:30px;height:30px"></div>'; continue; }
+      html+='<div style="position:relative;width:30px;height:30px;margin:1px;background:#fff;border-radius:4px">'+
+        (nums[k]?'<span style="position:absolute;left:2px;top:0;font-size:8px;color:#555;font-weight:700">'+nums[k]+'</span>':'')+
+        '<input data-k="'+k+'" maxlength="1" autocomplete="off" autocapitalize="characters" style="width:100%;height:100%;border:0;background:transparent;text-align:center;font-size:16px;font-weight:800;color:#111;text-transform:uppercase;padding:6px 0 0;box-sizing:border-box" oninput="cwInput(this)"></div>';
+    }
+    html+='</div>';
+  }
+  html+='</div>';
+  $("cwGridWrap").innerHTML=html;
+  var across=p.entries.filter(function(e){return e.dir==="A";});
+  var down=p.entries.filter(function(e){return e.dir==="D";});
+  function lst(t,a){ return '<div style="font-weight:800;color:#ffd64e;margin-top:6px">'+t+'</div>'+a.map(function(e){return '<div id="cwc'+e.n+e.dir+'">'+e.n+'. '+String(e.clue).replace(/</g,"")+' <span class="muted">('+e.len+')</span></div>';}).join(""); }
+  $("cwClues").innerHTML=lst("ACROSS →",across)+lst("DOWN ↓",down);
+}
+function cwInput(el){
+  el.value=String(el.value||"").replace(/[^a-zA-Z]/g,"").toUpperCase().slice(0,1);
+  if(el.value){
+    var all=Array.prototype.slice.call(document.querySelectorAll("#cwGridWrap input"));
+    var i=all.indexOf(el); if(i>=0&&all[i+1]) all[i+1].focus();
+  }
+}
+function cwCollect(){
+  var out={}, p=cw.puzzle;
+  p.entries.forEach(function(e){
+    var s="";
+    for(var i=0;i<e.len;i++){
+      var r=e.row+(e.dir==="D"?i:0), c=e.col+(e.dir==="A"?i:0);
+      var inp=document.querySelector('#cwGridWrap input[data-k="'+r+","+c+'"]');
+      s+=(inp&&inp.value)||" ";
+    }
+    out[e.n+e.dir]=s;
+  });
+  return out;
+}
+async function cwSubmit(){
+  if(!cw.puzzle||cw.solved) return;
+  try{
+    var d=await api("/api/crossword/submit",{method:"POST",body:JSON.stringify({answers:cwCollect()})});
+    var wrong=d.wrong||[];
+    cw.puzzle.entries.forEach(function(e){
+      var el=$("cwc"+e.n+e.dir); if(el) el.style.color=wrong.indexOf(e.n+e.dir)>=0?"#f87171":"";
+    });
+    if(d.solved){
+      cw.solved=true; cwStopTimer();
+      $("cwTime").textContent=cwFmt(d.seconds||0);
+      $("cwSubmit").style.display="none";
+      $("cwMsg").textContent=d.message||"Solved!";
+      try{ showToast(d.message||"Solved!"); }catch(e){}
+      cwLoadBoard();
+    }else{
+      $("cwMsg").textContent=d.message||"Not yet — red clues are wrong";
+    }
+  }catch(e){ try{ showToast((e&&e.message)||"Check failed",true);}catch(e2){} }
+}
+async function cwLoadBoard(){
+  var box=$("cwBoard"); if(!box) return;
+  try{
+    var d=await api("/api/crossword/leaderboard");
+    if(!d||!d.leaders||!d.leaders.length){ box.textContent="No one has solved it yet — be first!"; return; }
+    box.innerHTML=d.leaders.map(function(L){
+      return '<div class="row" style="margin:4px 0"><span>#'+L.rank+' <b>'+String(L.username||"").replace(/</g,"")+'</b></span><span>'+cwFmt(L.seconds)+'</span></div>';
+    }).join("");
+  }catch(e){ box.textContent="Login to view ranking"; }
+}
+
 async function petRushClaim(){
   if(pr.running){
     try{ showToast("Finish the rush first", true); }catch(e){}
