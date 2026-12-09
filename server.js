@@ -708,7 +708,7 @@ async function verifyPiAccessToken(accessToken) {
         }
         lastStatus = response.status;
         lastBody = parsed;
-        console.warn("verifyPi attempt", { base: b, path, status: response.status, body: lastRaw.slice(0, 120) });
+        if (!response.ok) console.warn("verifyPi attempt", { base: b, path, status: response.status, body: lastRaw.slice(0, 120) });
         const found = extractPiUser(parsed);
         if (response.ok && found && found.uid) {
           resolved = found;
