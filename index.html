@@ -2543,6 +2543,16 @@ SELECT 180D
   </div>
 
   <div class="card">
+    <div class="card-title" style="margin:0 0 6px">⚡ LIVE BATTLES</div>
+    <div id="warFeedList"><div class="muted">Loading...</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title" style="margin:0 0 6px">🛡️ GUILDS</div>
+    <div id="guildBox"><div class="muted">Loading...</div></div>
+  </div>
+
+  <div class="card">
     <div class="card-title">📜 BATTLE LOG</div>
     <div id="warLogList"><div class="muted">No battles yet.</div></div>
   </div>
@@ -3085,6 +3095,10 @@ SELECT 180D
     <div style="margin-top:12px;padding:10px;border-radius:14px;background:rgba(12,6,24,.95);border:1px solid rgba(170,79,255,.4)">
       <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏆 TODAY'S TOP SOLVERS</div>
       <div id="cwBoard" class="muted" style="font-size:12px">Loading…</div>
+    </div>
+    <div style="margin-top:12px;padding:10px;border-radius:14px;background:rgba(12,6,24,.95);border:1px solid rgba(251,191,36,.4)">
+      <div style="font-size:13px;font-weight:800;color:#ffd64e;margin-bottom:6px">🏅 WEEKLY TOURNAMENT (resets Monday UTC)</div>
+      <div id="cwWeekly" class="muted" style="font-size:12px">Loading…</div>
     </div>
   </div>
 </section>
@@ -3840,6 +3854,66 @@ function petRushEnd(reason){
   if($("prMsg")) $("prMsg").textContent = (reason || "Rush over") + " · Score " + pr.lastScore + (pr.lastScore >= 15 ? " · CLAIM AMT" : " · need 15+");
   try{ showToast("Rush over · score " + pr.lastScore); }catch(e){}
 }
+
+/* ========== GAME BOOST: live feed, guilds, weekly crossword ========== */
+function gbAgo(s){ return s<60?(s+"s"):s<3600?(Math.floor(s/60)+"m"):(Math.floor(s/3600)+"h"); }
+async function loadWarFeed(){
+  var box=$("warFeedList"); if(!box) return;
+  try{
+    var d=await api("/api/war/feed");
+    var f=d.feed||[];
+    box.innerHTML=f.length?f.map(function(x){
+      return '<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px">'+
+        (x.win?'⚔️ <b>@'+esc(x.attacker)+'</b> raided <b>@'+esc(x.defender)+'</b>':'🛡️ <b>@'+esc(x.defender)+'</b> defended vs <b>@'+esc(x.attacker)+'</b>')+
+        ' <span class="muted">· 🏆'+(x.trophy>=0?'+':'')+x.trophy+' · '+gbAgo(x.ago)+'</span></div>';
+    }).join(""):'<div class="empty">No battles yet.</div>';
+  }catch(e){}
+}
+async function loadGuilds(){
+  var box=$("guildBox"); if(!box) return;
+  try{
+    var d=await api("/api/guild/overview");
+    var h="";
+    if(d.my){
+      h+='<div style="font-weight:800;margin-bottom:4px">'+esc(d.my.name)+' <span class="muted" style="font-size:11px">('+d.my.members.length+' members)</span></div>'+
+        d.my.members.map(function(m){return '<div style="font-size:12px;padding:2px 0">@'+esc(m.username)+' <span class="muted">🏆 '+m.trophy+'</span></div>';}).join("")+
+        '<button type="button" class="small-btn" style="margin-top:8px" onclick="guildLeave()">Leave guild</button>';
+    } else {
+      h+='<div style="display:flex;gap:6px"><input id="guildName" maxlength="20" placeholder="New guild name" style="flex:1;padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.3);color:#fff">'+
+        '<button type="button" class="small-btn" onclick="guildCreate()">Create</button></div>';
+    }
+    h+='<div style="font-weight:800;margin:12px 0 4px;color:#ffd64e">Top guilds</div>'+
+      ((d.ranking||[]).length?d.ranking.map(function(g){
+        var join=(!d.my)?' <button type="button" class="small-btn" onclick="guildJoin(\''+g.id+'\')">Join</button>':'';
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px"><b>#'+g.rank+'</b><span style="flex:1">'+esc(g.name)+' <span class="muted">· '+g.members+' members</span></span><span>🏆 '+g.trophies+'</span>'+join+'</div>';
+      }).join(""):'<div class="empty">No guilds yet. Create the first one!</div>');
+    box.innerHTML=h;
+  }catch(e){}
+}
+async function guildCreate(){ try{ var d=await api("/api/guild/create",{method:"POST",body:JSON.stringify({name:$("guildName").value})}); showToast(d.message||"Done"); }catch(e){ showToast((e&&e.message)||"Failed"); } loadGuilds(); }
+async function guildJoin(id){ try{ var d=await api("/api/guild/join",{method:"POST",body:JSON.stringify({guildId:id})}); showToast(d.message||"Done"); }catch(e){ showToast((e&&e.message)||"Failed"); } loadGuilds(); }
+async function guildLeave(){ try{ var d=await api("/api/guild/leave",{method:"POST",body:JSON.stringify({})}); showToast(d.message||"Done"); }catch(e){ showToast((e&&e.message)||"Failed"); } loadGuilds(); }
+async function cwLoadWeekly(){
+  var box=$("cwWeekly"); if(!box) return;
+  try{
+    var d=await api("/api/crossword/weekly");
+    var L=d.leaders||[];
+    box.innerHTML=L.length?L.map(function(x){return '<div style="display:flex;gap:8px;padding:3px 0"><b>#'+x.rank+'</b><span style="flex:1">@'+esc(x.username)+'</span><span>'+x.solved+' solved · '+cwFmt(x.seconds)+'</span></div>';}).join(""):"No solves yet this week.";
+  }catch(e){}
+}
+setInterval(function(){
+  var w=$("warSection");
+  if(w && w.classList.contains("active") && !document.hidden){ loadWarFeed(); }
+},8000);
+(function(){
+  var _so=showSection;
+  showSection=function(id,button){
+    var r=_so.apply(this,arguments);
+    if(id==="warSection"){ loadWarFeed(); loadGuilds(); }
+    return r;
+  };
+})();
+
 /* ========== CROSSWORD BATTLE ========== */
 var cw = { puzzle:null, cells:{}, timer:null, t0:0, solved:false, sel:null };
 function cwFmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
@@ -3932,6 +4006,7 @@ async function cwSubmit(){
   }catch(e){ try{ showToast((e&&e.message)||"Check failed",true);}catch(e2){} }
 }
 async function cwLoadBoard(){
+  cwLoadWeekly();
   var box=$("cwBoard"); if(!box) return;
   try{
     var d=await api("/api/crossword/leaderboard");
