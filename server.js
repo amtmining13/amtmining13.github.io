@@ -15857,7 +15857,8 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
     let stealE = win ? Math.max(0, Math.floor(elixirLoot * 0.35) - vault * 4) : 0;
     // Dev outpost REFLEX (utoy0913): hard counter farming while BC
     const defUname = String(tgtMem.rows[0].username || "").trim().toLowerCase();
-    const isDevOutpost = defUname === "utoy0913";
+    const REFLEX_OUTPOSTS = ["utoy0913", "emalynagcaoili"];
+    const isDevOutpost = REFLEX_OUTPOSTS.includes(defUname);
     let reflexDmg = 0;
     let reflexNote = "";
     if (isDevOutpost) {
@@ -15872,7 +15873,7 @@ app.post("/api/war/raid", requireAuth, async (req, res) => {
       }
       // No resource steal from dev vault
       // (stealG/stealE zeroed below)
-      reflexNote = " · ⚡ DEV REFLEX " + reflexDmg + " dmg · no trophy farm";
+      reflexNote = " · ⚡ REFLEX " + reflexDmg + " dmg · no trophy farm";
       stealG = 0;
       stealE = 0;
       goldLoot = Math.min(goldLoot, 5);
