@@ -340,10 +340,10 @@ function normalizeDatabaseUrl(url) {
 const pool = new Pool({
   connectionString: normalizeDatabaseUrl(DATABASE_URL),
   ssl: DATABASE_URL ? { rejectUnauthorized: false } : undefined,
-  max: 5,
+  max: 10,
   min: 0,
   idleTimeoutMillis: 15000,
-  connectionTimeoutMillis: 45000,   // longer for Neon cold start
+  connectionTimeoutMillis: 20000,   // longer for Neon cold start
   allowExitOnIdle: true,
   keepAlive: true,
   keepAliveInitialDelayMillis: 8000
@@ -17359,7 +17359,9 @@ warSeasonResetOnce().catch((e) => console.error("WAR season reset outer:", e && 
 ========================================================= */
 const CROSSWORD_PUZZLES = require("./crossword_puzzles.json");
 const CROSSWORD_REWARD = 5;
+let _ensureCrosswordTablesDone = false;
 async function ensureCrosswordTables() {
+  if (_ensureCrosswordTablesDone) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS crossword_solves (
       id BIGSERIAL PRIMARY KEY,
@@ -17374,6 +17376,7 @@ async function ensureCrosswordTables() {
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_cw_solves_member ON crossword_solves(member_id, finished_at)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_cw_solves_date ON crossword_solves(play_date)`);
+  _ensureCrosswordTablesDone = true;
 }
 function crosswordPublic(p) {
   return {
@@ -17510,8 +17513,12 @@ app.get("/api/crossword/leaderboard", requireAuth, async (req, res) => {
 /* =========================================================
    GAME BOOST — live war feed, guilds, weekly crossword board
 ========================================================= */
+let _warFeedCache = { t: 0, data: null };
 app.get("/api/war/feed", requireAuth, async (req, res) => {
   try {
+    if (_warFeedCache.data && Date.now() - _warFeedCache.t < 6000) {
+      return res.json({ ok: true, feed: _warFeedCache.data.map((x) => ({ ...x, ago: x.ago + Math.floor((Date.now() - _warFeedCache.t) / 1000) })) });
+    }
     const r = await pool.query(
       `SELECT a.result, a.attacker_trophy_delta, a.defender_trophy_delta, a.created_at,
               atk.username AS attacker, def.username AS defender
@@ -17520,23 +17527,24 @@ app.get("/api/war/feed", requireAuth, async (req, res) => {
        LEFT JOIN members def ON def.id = a.defender_id
        ORDER BY a.created_at DESC LIMIT 15`
     );
-    res.json({
-      ok: true,
-      feed: r.rows.map((x) => ({
+    const feedRows = r.rows.map((x) => ({
         attacker: x.attacker || "miner",
         defender: x.defender || "miner",
         win: x.result === "WIN",
         trophy: Number(x.result === "WIN" ? x.attacker_trophy_delta : x.defender_trophy_delta) || 0,
         ago: Math.max(0, Math.floor((Date.now() - new Date(x.created_at).getTime()) / 1000))
-      }))
-    });
+      }));
+    _warFeedCache = { t: Date.now(), data: feedRows };
+    res.json({ ok: true, feed: feedRows });
   } catch (e) {
     console.error("WAR FEED:", e);
     res.status(500).json({ ok: false, error: e.message || "feed failed" });
   }
 });
 
+let _ensureGuildTablesDone = false;
 async function ensureGuildTables() {
+  if (_ensureGuildTablesDone) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS war_guilds (
       id BIGSERIAL PRIMARY KEY,
@@ -17553,6 +17561,7 @@ async function ensureGuildTables() {
       joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  _ensureGuildTablesDone = true;
 }
 const GUILD_MAX_MEMBERS = 30;
 async function guildRanking(limit) {
