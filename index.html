@@ -2135,8 +2135,8 @@ Pi UID: —
 </div>
 
 <div class="row">
-<span class="muted">KYC</span>
-<b id="infoKyc">UNVERIFIED</b>
+<span class="muted">Login</span>
+<b id="infoKyc">Pi Account</b>
 </div>
 
 <div class="row">
@@ -7410,10 +7410,7 @@ $("profileUid").textContent=
 $("infoUid").textContent=
 uid;
 
-$("infoKyc").textContent=
-data.kycStatus??
-data.kyc??
-"UNVERIFIED";
+$("infoKyc").textContent="Pi Account";
 
 try{ refreshDevTreasuryCard(); }catch(e){}
 try{ loadAmtBadge(); }catch(e){}
