@@ -2225,7 +2225,7 @@ App: amtmining13.github.io
 <p class="muted" style="font-size:11px;margin-bottom:8px">Dev account only · totals and miners list</p>
 <button class="primary" onclick="loadMinerRecords()">📊 LOAD RECORDS</button>
 <button class="secondary" style="width:100%;margin-top:8px" onclick="downloadMinerCsv()">⬇️ DOWNLOAD CSV</button>
-<button class="secondary" style="width:100%;margin-top:8px" onclick="copyMinerCsv()">📋 COPY ALL AS TEXT</button>
+<button class="secondary" style="width:100%;margin-top:8px" onclick="copyMinerCsv()">📋 COPY RECORD (READABLE)</button>
 <div style="display:flex;gap:6px;margin-top:8px"><input id="devFindId" placeholder="Find by ID or username" style="flex:1;padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.3);color:#fff"><button class="small-btn" onclick="findMiner()">Find</button></div>
 <div id="devFindOut" style="font-size:12px;margin-top:6px"></div>
 <div id="devRecordsBox" class="muted" style="font-size:12px;margin-top:10px"></div>
@@ -4309,13 +4309,32 @@ async function loadMinerRecords(){
 }
 function minerCsvText(){
   if(!minerRecords) return "";
-  return ["id,username,kyc,joined,balance"].concat(minerRecords.miners.map(function(m){
-    return [m.id,'"'+String(m.username).replace(/"/g,'""')+'"',m.kyc,m.joined,m.balance].join(",");
+  return ["id,username,joined,balance"].concat(minerRecords.miners.map(function(m){
+    return [m.id,'"'+String(m.username).replace(/"/g,'""')+'"',m.joined,m.balance].join(",");
   })).join("\n");
+}
+function minerReadableText(){
+  if(!minerRecords) return "";
+  var d=minerRecords, L=[];
+  L.push("AMT MINING - MINER RECORDS");
+  L.push("As of: "+new Date().toISOString().slice(0,10)+" (UTC)");
+  L.push("");
+  L.push("Total miners: "+d.total);
+  L.push("New today: "+d.newToday);
+  L.push("Total in-app AMT: "+Math.round(d.totalBalance).toLocaleString());
+  L.push("");
+  L.push("NEW MINERS (last 14 days)");
+  (d.daily||[]).forEach(function(x){ L.push(x.d+": +"+x.c); });
+  L.push("");
+  L.push("MINERS LIST (No. | Username | ID | Joined | AMT)");
+  d.miners.forEach(function(m,i){
+    L.push((i+1)+". @"+m.username+" | ID "+m.id+" | "+m.joined+" | "+Math.round(m.balance).toLocaleString()+" AMT");
+  });
+  return L.join("\n");
 }
 function copyMinerCsv(){
   if(!minerRecords){ showToast("Load records first",true); return; }
-  var t=minerCsvText();
+  var t=minerReadableText();
   try{ navigator.clipboard.writeText(t).then(function(){ showToast("Copied "+minerRecords.miners.length+" miners"); },function(){ showToast("Copy blocked",true); }); }
   catch(e){ showToast("Copy blocked",true); }
 }
@@ -4329,10 +4348,7 @@ function findMiner(){
 }
 function downloadMinerCsv(){
   if(!minerRecords){ showToast("Load records first",true); return; }
-  var rows=["id,username,kyc,joined,balance"].concat(minerRecords.miners.map(function(m){
-    return [m.id,'"'+String(m.username).replace(/"/g,'""')+'"',m.kyc,m.joined,m.balance].join(",");
-  }));
-  var blob=new Blob([rows.join("\n")],{type:"text/csv"});
+  var blob=new Blob([minerCsvText()],{type:"text/csv"});
   var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="amt-miners.csv"; document.body.appendChild(a); a.click(); a.remove();
 }
 function refreshDevTreasuryCard(){

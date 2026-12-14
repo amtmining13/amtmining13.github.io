@@ -17749,7 +17749,7 @@ app.get("/api/admin/records", requireAuth, async (req, res) => {
        GROUP BY 1 ORDER BY 1 DESC`
     );
     const list = await pool.query(
-      `SELECT m.id, m.username, m.kyc_status, m.created_at,
+      `SELECT m.id, m.username, m.created_at,
               COALESCE(b.bal,0)::float8 AS balance
        FROM members m
        LEFT JOIN (SELECT member_id, SUM(amount) AS bal FROM amt_ledger GROUP BY member_id) b ON b.member_id = m.id
@@ -17766,7 +17766,6 @@ app.get("/api/admin/records", requireAuth, async (req, res) => {
       miners: list.rows.map((x) => ({
         id: String(x.id),
         username: x.username || "",
-        kyc: x.kyc_status || "",
         joined: x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : "",
         balance: Number(x.balance) || 0
       }))
