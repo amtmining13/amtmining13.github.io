@@ -17735,6 +17735,48 @@ async function crosswordWeeklyTick() {
 setTimeout(() => crosswordWeeklyTick().catch(() => {}), 25000);
 setInterval(() => crosswordWeeklyTick().catch(() => {}), 10 * 60 * 1000);
 
+/* Developer-only miner records (summary + list). No pi_uid / tokens exposed. */
+app.get("/api/admin/records", requireAuth, async (req, res) => {
+  try {
+    const uname = String(req.member.username || "").trim().toLowerCase();
+    if (!DEV_PI_USERNAMES.includes(uname)) {
+      return res.status(403).json({ ok: false, error: "Not a developer account." });
+    }
+    const total = await pool.query(`SELECT COUNT(*)::int AS c FROM members`);
+    const daily = await pool.query(
+      `SELECT (created_at AT TIME ZONE 'UTC')::date::text AS d, COUNT(*)::int AS c
+       FROM members WHERE created_at >= NOW() - INTERVAL '14 days'
+       GROUP BY 1 ORDER BY 1 DESC`
+    );
+    const list = await pool.query(
+      `SELECT m.id, m.username, m.kyc_status, m.created_at,
+              COALESCE(b.bal,0)::float8 AS balance
+       FROM members m
+       LEFT JOIN (SELECT member_id, SUM(amount) AS bal FROM amt_ledger GROUP BY member_id) b ON b.member_id = m.id
+       ORDER BY m.created_at ASC
+       LIMIT 5000`
+    );
+    const bal = list.rows.reduce((a, x) => a + (Number(x.balance) || 0), 0);
+    res.json({
+      ok: true,
+      total: total.rows[0].c,
+      totalBalance: bal,
+      newToday: (daily.rows.find((x) => x.d === new Date().toISOString().slice(0, 10)) || { c: 0 }).c,
+      daily: daily.rows,
+      miners: list.rows.map((x) => ({
+        id: String(x.id),
+        username: x.username || "",
+        kyc: x.kyc_status || "",
+        joined: x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : "",
+        balance: Number(x.balance) || 0
+      }))
+    });
+  } catch (e) {
+    console.error("ADMIN RECORDS:", e);
+    res.status(500).json({ ok: false, error: e.message || "records failed" });
+  }
+});
+
 setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
 setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
 
