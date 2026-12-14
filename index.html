@@ -2220,6 +2220,14 @@ App: amtmining13.github.io
 <p class="muted" style="font-size:11px;margin-top:8px" id="devTreasuryNote">Hidden from miners · server-side locked</p>
 </div>
 
+<div class="card" id="devRecordsCard" style="display:none">
+<div class="card-title">MINER RECORDS</div>
+<p class="muted" style="font-size:11px;margin-bottom:8px">Dev account only · totals and miners list</p>
+<button class="primary" onclick="loadMinerRecords()">📊 LOAD RECORDS</button>
+<button class="secondary" style="width:100%;margin-top:8px" onclick="downloadMinerCsv()">⬇️ DOWNLOAD CSV</button>
+<div id="devRecordsBox" class="muted" style="font-size:12px;margin-top:10px"></div>
+</div>
+
 <div class="card">
 <div class="card-title">SESSION</div>
 <button class="danger" onclick="logoutPi()">🚪 LOGOUT</button>
@@ -4283,10 +4291,32 @@ function isDevTreasuryAccount(){
     return allow.indexOf(u) >= 0;
   }catch(e){ return false; }
 }
+var minerRecords=null;
+async function loadMinerRecords(){
+  var box=$("devRecordsBox"); if(!box) return;
+  box.textContent="Loading…";
+  try{
+    var d=await api("/api/admin/records");
+    minerRecords=d;
+    var h='<div style="font-size:14px;line-height:1.6"><b>👥 Total miners: '+d.total+'</b><br>🆕 New today: '+d.newToday+'<br>💰 Total in-app AMT: '+Math.round(d.totalBalance).toLocaleString()+'</div>';
+    h+='<div style="margin-top:8px;font-weight:800">New miners (last 14 days)</div>'+(d.daily||[]).map(function(x){return '<div>'+esc(x.d)+': +'+x.c+'</div>';}).join("");
+    h+='<div style="margin-top:8px;font-weight:800">Miners (first 100 shown · CSV has all)</div>'+d.miners.slice(0,100).map(function(m){return '<div>@'+esc(m.username)+' · '+esc(m.joined)+' · '+Math.round(m.balance).toLocaleString()+' AMT</div>';}).join("");
+    box.innerHTML=h;
+  }catch(e){ box.textContent=(e&&e.message)||"Failed"; }
+}
+function downloadMinerCsv(){
+  if(!minerRecords){ showToast("Load records first",true); return; }
+  var rows=["id,username,kyc,joined,balance"].concat(minerRecords.miners.map(function(m){
+    return [m.id,'"'+String(m.username).replace(/"/g,'""')+'"',m.kyc,m.joined,m.balance].join(",");
+  }));
+  var blob=new Blob([rows.join("\n")],{type:"text/csv"});
+  var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="amt-miners.csv"; document.body.appendChild(a); a.click(); a.remove();
+}
 function refreshDevTreasuryCard(){
   var card = $("devTreasuryCard");
   var btn = $("devTreasuryBtn");
   if(!card) return;
+  var rc = $("devRecordsCard"); if(rc) rc.style.display = isDevTreasuryAccount() ? "" : "none";
   if(isDevTreasuryAccount()){
     card.style.display = "";
     if(btn){ btn.disabled = false; }
