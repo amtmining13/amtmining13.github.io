@@ -2225,6 +2225,9 @@ App: amtmining13.github.io
 <p class="muted" style="font-size:11px;margin-bottom:8px">Dev account only · totals and miners list</p>
 <button class="primary" onclick="loadMinerRecords()">📊 LOAD RECORDS</button>
 <button class="secondary" style="width:100%;margin-top:8px" onclick="downloadMinerCsv()">⬇️ DOWNLOAD CSV</button>
+<button class="secondary" style="width:100%;margin-top:8px" onclick="copyMinerCsv()">📋 COPY ALL AS TEXT</button>
+<div style="display:flex;gap:6px;margin-top:8px"><input id="devFindId" placeholder="Find by ID or username" style="flex:1;padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.3);color:#fff"><button class="small-btn" onclick="findMiner()">Find</button></div>
+<div id="devFindOut" style="font-size:12px;margin-top:6px"></div>
 <div id="devRecordsBox" class="muted" style="font-size:12px;margin-top:10px"></div>
 </div>
 
@@ -4303,6 +4306,26 @@ async function loadMinerRecords(){
     h+='<div style="margin-top:8px;font-weight:800">Miners (first 100 shown · CSV has all)</div>'+d.miners.slice(0,100).map(function(m){return '<div>@'+esc(m.username)+' · '+esc(m.joined)+' · '+Math.round(m.balance).toLocaleString()+' AMT</div>';}).join("");
     box.innerHTML=h;
   }catch(e){ box.textContent=(e&&e.message)||"Failed"; }
+}
+function minerCsvText(){
+  if(!minerRecords) return "";
+  return ["id,username,kyc,joined,balance"].concat(minerRecords.miners.map(function(m){
+    return [m.id,'"'+String(m.username).replace(/"/g,'""')+'"',m.kyc,m.joined,m.balance].join(",");
+  })).join("\n");
+}
+function copyMinerCsv(){
+  if(!minerRecords){ showToast("Load records first",true); return; }
+  var t=minerCsvText();
+  try{ navigator.clipboard.writeText(t).then(function(){ showToast("Copied "+minerRecords.miners.length+" miners"); },function(){ showToast("Copy blocked",true); }); }
+  catch(e){ showToast("Copy blocked",true); }
+}
+function findMiner(){
+  var out=$("devFindOut"); if(!out) return;
+  if(!minerRecords){ out.textContent="Load records first"; return; }
+  var q=String($("devFindId").value||"").trim().toLowerCase().replace(/^@/,"");
+  if(!q){ out.textContent=""; return; }
+  var r=minerRecords.miners.filter(function(m){ return m.id===q || String(m.username).toLowerCase().indexOf(q)>=0; }).slice(0,10);
+  out.innerHTML=r.length?r.map(function(m){ return '<div>#'+esc(m.id)+' · @'+esc(m.username)+' · '+esc(m.joined)+' · '+Math.round(m.balance).toLocaleString()+' AMT</div>'; }).join(""):"No match";
 }
 function downloadMinerCsv(){
   if(!minerRecords){ showToast("Load records first",true); return; }
