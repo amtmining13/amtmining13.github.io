@@ -3279,7 +3279,7 @@ Open Coixa to swap and add liquidity for on-chain AMT pairs. In-app mining AMT i
 <script>
 "use strict";
 
-const API_BASE="https://amtmining13githubio-production.up.railway.app";
+const API_BASE="https://amtmining13-github-io.onrender.com";
 
 /* AMT_SERVER_PRECHECK */
 (function(){
@@ -3667,7 +3667,7 @@ async function loginWithPi(){
       }catch(verErr){
         var msg = (verErr && verErr.message) || (userErr && userErr.message) || "Auth failed";
         accessToken = null;
-        throw new Error(msg + " · Check PI_API_KEY on Railway.");
+        throw new Error(msg + " · Check PI_API_KEY on Render.");
       }
     }
 
