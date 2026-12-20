@@ -1,6 +1,6 @@
 "use strict";
 
-/* AMT_NO_CRASH_GUARD — Railway must stay up even if Neon sleeps */
+/* AMT_NO_CRASH_GUARD — keep process up (Render/Railway) even if DB sleeps */
 process.on("unhandledRejection", (reason) => {
   console.error("unhandledRejection:", reason && reason.stack ? reason.stack : reason);
 });
@@ -419,7 +419,9 @@ app.use(
     ],
     allowedHeaders: [
       "Content-Type",
-      "Authorization"
+      "Authorization",
+      "x-admin-secret",
+      "X-Admin-Secret"
     ]
   })
 );
