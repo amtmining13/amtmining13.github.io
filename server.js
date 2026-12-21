@@ -15422,7 +15422,7 @@ function warWeekKey(d) {
   x.setUTCDate(x.getUTCDate() - dow);
   return x.toISOString().slice(0, 10);
 }
-async function warWeeklyResetTick() {
+async function warWeeklyResetTick(force) {
   let client;
   try {
     await ensureWarTables();
@@ -15434,46 +15434,56 @@ async function warWeeklyResetTick() {
       archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     const week = warWeekKey(new Date());
     const mark = "WAR-WEEK-" + week;
-    const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
-    if (have.rows.length) return;
-    const any = await pool.query(`SELECT 1 FROM war_season_marks WHERE name LIKE 'WAR-WEEK-%' LIMIT 1`);
-    if (!any.rows.length) {
-      // First run after deploy: ranking was just reset, so start this week silently (no reward).
-      await pool.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
-      console.log("WAR weekly: started week", week);
-      return;
+    if (!force) {
+      const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
+      if (have.rows.length) return { ok: true, skipped: true, reason: "already marked " + mark };
     }
-    client = await pool.connect();
-    await client.query("BEGIN");
-    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
-    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
+    // prev week key (Monday UTC of previous week)
     const prev = new Date(week + "T00:00:00Z");
     prev.setUTCDate(prev.getUTCDate() - 7);
     const prevKey = prev.toISOString().slice(0, 10);
+    const seasonLabel = force ? ("FORCE-" + Date.now()) : ("WEEK-" + prevKey);
+
+    client = await pool.connect();
+    await client.query("BEGIN");
+    if (!force) {
+      const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+      if (!ins.rowCount) { await client.query("ROLLBACK"); return { ok: true, skipped: true }; }
+    } else {
+      await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+    }
+
     await client.query(
       `INSERT INTO war_season_archive (season, member_id, trophy, win_streak, level, hero_level)
        SELECT $1, member_id, trophy, win_streak, level, hero_level FROM war_outposts`,
-      ["WEEK-" + prevKey]
+      [seasonLabel]
     );
     const top = await client.query(
       `SELECT member_id, trophy FROM war_outposts WHERE trophy > 0
        ORDER BY trophy DESC, level DESC, member_id ASC LIMIT 3`
     );
+    const paid = [];
     for (let i = 0; i < top.rows.length; i++) {
       const row = top.rows[i];
-      await client.query(
+      const ref = "WAR-WEEKLY-" + (force ? ("F" + Date.now() + "-") : "") + prevKey + "-R" + (i + 1) + "-M" + row.member_id;
+      const insR = await client.query(
         `INSERT INTO amt_ledger (member_id, amount, type, reference)
          VALUES ($1, $2, 'WAR_WEEKLY', $3)
-         ON CONFLICT (reference) DO NOTHING`,
-        [row.member_id, WAR_WEEKLY_REWARDS[i], "WAR-WEEKLY-" + prevKey + "-R" + (i + 1) + "-M" + row.member_id]
+         ON CONFLICT (reference) DO NOTHING
+         RETURNING id`,
+        [row.member_id, WAR_WEEKLY_REWARDS[i], ref]
       );
+      if (insR.rowCount) paid.push({ memberId: row.member_id, amount: WAR_WEEKLY_REWARDS[i], rank: i + 1, trophy: row.trophy });
     }
+    // ALWAYS zero trophies on week boundary / force (this was missing on first-run path)
     await client.query(`UPDATE war_outposts SET trophy = 0, win_streak = 0, updated_at = NOW()`);
     await client.query("COMMIT");
-    console.log("WAR weekly reset done for week", prevKey, "rewarded:", top.rows.map((r) => r.member_id).join(","));
+    console.log("WAR weekly reset done", seasonLabel, "paid:", paid.length, paid);
+    return { ok: true, season: seasonLabel, paid, mark };
   } catch (e) {
     try { if (client) await client.query("ROLLBACK"); } catch (_) {}
     console.error("WAR weekly reset failed:", e.message || e);
+    return { ok: false, error: e.message || String(e) };
   } finally {
     if (client) try { client.release(); } catch (_r) {}
   }
@@ -17687,55 +17697,101 @@ app.get("/api/crossword/weekly", requireAuth, async (req, res) => {
 });
 
 const CROSSWORD_WEEKLY_REWARDS = [5000, 3000, 2000];
-async function crosswordWeeklyTick() {
+async function crosswordWeeklyTick(force) {
   let client;
   try {
     await ensureCrosswordTables();
     await pool.query(`CREATE TABLE IF NOT EXISTS war_season_marks (name TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     const week = warWeekKey(new Date());
     const mark = "CW-WEEK-" + week;
-    const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
-    if (have.rows.length) return;
-    const any = await pool.query(`SELECT 1 FROM war_season_marks WHERE name LIKE 'CW-WEEK-%' LIMIT 1`);
-    if (!any.rows.length) {
-      // First run: just start tracking this week (the week in progress pays out at its end).
-      await pool.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
-      console.log("CROSSWORD weekly: started week", week);
-      return;
+    if (!force) {
+      const have = await pool.query(`SELECT 1 FROM war_season_marks WHERE name = $1`, [mark]);
+      if (have.rows.length) return { ok: true, skipped: true, reason: "already marked " + mark };
     }
-    client = await pool.connect();
-    await client.query("BEGIN");
-    const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
-    if (!ins.rowCount) { await client.query("ROLLBACK"); return; }
     const prev = new Date(week + "T00:00:00Z");
     prev.setUTCDate(prev.getUTCDate() - 7);
     const prevKey = prev.toISOString().slice(0, 10);
-    const top = await client.query(
-      `SELECT member_id, COUNT(*)::int AS solved, COALESCE(SUM(seconds),0)::int AS secs
-       FROM crossword_solves
-       WHERE finished_at IS NOT NULL AND play_date >= $1::date AND play_date < $2::date
-       GROUP BY member_id ORDER BY solved DESC, secs ASC, member_id ASC LIMIT 3`,
-      [prevKey, week]
-    );
-    for (let i = 0; i < top.rows.length; i++) {
-      const row = top.rows[i];
-      await client.query(
-        `INSERT INTO amt_ledger (member_id, amount, type, reference)
-         VALUES ($1, $2, 'CROSSWORD_WEEKLY', $3) ON CONFLICT (reference) DO NOTHING`,
-        [row.member_id, CROSSWORD_WEEKLY_REWARDS[i], "CROSSWORD-WEEKLY-" + prevKey + "-R" + (i + 1) + "-M" + row.member_id]
+    // On force OR normal week boundary: pay top 3 of previous week window
+    // If force mid-week: pay top 3 of CURRENT week so far (catch-up), still mark week
+    const fromDate = force ? week : prevKey;
+    const toDate = force ? null : week;
+
+    client = await pool.connect();
+    await client.query("BEGIN");
+    if (!force) {
+      const ins = await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+      if (!ins.rowCount) { await client.query("ROLLBACK"); return { ok: true, skipped: true }; }
+    } else {
+      await client.query(`INSERT INTO war_season_marks (name) VALUES ($1) ON CONFLICT DO NOTHING`, [mark]);
+    }
+
+    let top;
+    if (force) {
+      // Catch-up: current week Monday → now
+      top = await client.query(
+        `SELECT member_id, COUNT(*)::int AS solved, COALESCE(SUM(seconds),0)::int AS secs
+         FROM crossword_solves
+         WHERE finished_at IS NOT NULL AND play_date >= $1::date
+         GROUP BY member_id ORDER BY solved DESC, secs ASC, member_id ASC LIMIT 3`,
+        [week]
+      );
+    } else {
+      top = await client.query(
+        `SELECT member_id, COUNT(*)::int AS solved, COALESCE(SUM(seconds),0)::int AS secs
+         FROM crossword_solves
+         WHERE finished_at IS NOT NULL AND play_date >= $1::date AND play_date < $2::date
+         GROUP BY member_id ORDER BY solved DESC, secs ASC, member_id ASC LIMIT 3`,
+        [prevKey, week]
       );
     }
+    const paid = [];
+    const refPrefix = force ? ("CROSSWORD-WEEKLY-F" + Date.now() + "-") : ("CROSSWORD-WEEKLY-" + prevKey + "-");
+    for (let i = 0; i < top.rows.length; i++) {
+      const row = top.rows[i];
+      const ref = refPrefix + "R" + (i + 1) + "-M" + row.member_id;
+      const insR = await client.query(
+        `INSERT INTO amt_ledger (member_id, amount, type, reference)
+         VALUES ($1, $2, 'CROSSWORD_WEEKLY', $3) ON CONFLICT (reference) DO NOTHING RETURNING id`,
+        [row.member_id, CROSSWORD_WEEKLY_REWARDS[i], ref]
+      );
+      if (insR.rowCount) paid.push({ memberId: row.member_id, amount: CROSSWORD_WEEKLY_REWARDS[i], rank: i + 1, solved: row.solved });
+    }
     await client.query("COMMIT");
-    console.log("CROSSWORD weekly done for week", prevKey, "rewarded:", top.rows.map((r) => r.member_id).join(","));
+    console.log("CROSSWORD weekly done", force ? "FORCE" : prevKey, "paid:", paid.length, paid);
+    return { ok: true, paid, mark, force: !!force };
   } catch (e) {
     try { if (client) await client.query("ROLLBACK"); } catch (_) {}
     console.error("CROSSWORD weekly failed:", e.message || e);
+    return { ok: false, error: e.message || String(e) };
   } finally {
     if (client) try { client.release(); } catch (_r) {}
   }
 }
-setTimeout(() => crosswordWeeklyTick().catch(() => {}), 25000);
-setInterval(() => crosswordWeeklyTick().catch(() => {}), 10 * 60 * 1000);
+setTimeout(() => crosswordWeeklyTick(false).catch((e) => console.error("cwWeekly", e)), 25000);
+setInterval(() => crosswordWeeklyTick(false).catch((e) => console.error("cwWeekly", e)), 10 * 60 * 1000);
+
+
+/* Developer: force weekly prizes + war trophy reset (catch-up if auto tick missed) */
+app.post("/api/admin/force-weekly", requireAuth, async (req, res) => {
+  try {
+    const uname = String(req.member.username || "").trim().toLowerCase();
+    if (!DEV_PI_USERNAMES.includes(uname)) {
+      return res.status(403).json({ ok: false, error: "Developer only." });
+    }
+    const which = String((req.body && req.body.which) || "all").toLowerCase();
+    const out = {};
+    if (which === "all" || which === "war") {
+      out.war = await warWeeklyResetTick(true);
+    }
+    if (which === "all" || which === "crossword") {
+      out.crossword = await crosswordWeeklyTick(true);
+    }
+    res.json({ ok: true, message: "Force weekly ran", result: out });
+  } catch (e) {
+    console.error("FORCE WEEKLY:", e);
+    res.status(500).json({ ok: false, error: e.message || "force failed" });
+  }
+});
 
 /* Developer-only miner records (summary + list). No pi_uid / tokens exposed. */
 app.get("/api/admin/records", requireAuth, async (req, res) => {
@@ -17778,8 +17834,8 @@ app.get("/api/admin/records", requireAuth, async (req, res) => {
   }
 });
 
-setTimeout(() => warWeeklyResetTick().catch(() => {}), 20000);
-setInterval(() => warWeeklyResetTick().catch(() => {}), 5 * 60 * 1000);
+setTimeout(() => warWeeklyResetTick(false).catch((e) => console.error("warWeekly", e)), 20000);
+setInterval(() => warWeeklyResetTick(false).catch((e) => console.error("warWeekly", e)), 5 * 60 * 1000);
 
 app.listen(PORT, "0.0.0.0", () => {
       console.log("==================================================");
