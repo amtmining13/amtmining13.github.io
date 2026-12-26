@@ -170,6 +170,9 @@ const DEV_TREASURY_AMT_3 = Number(process.env.DEV_TREASURY_AMT_3 || "10000000");
 /* One-time restore for developer after DB migration / balance loss */
 const DEV_RESTORE_REF = "AMT-DEV-RESTORE-20M";
 const DEV_RESTORE_AMT = Number(process.env.DEV_RESTORE_AMT || "20000000");
+/* 3-month anniversary — developer salary 100M (utoy0913 only, one-time) */
+const DEV_ANNIV_REF = "AMT-DEV-ANNIV-100M-3MO";
+const DEV_ANNIV_AMT = Number(process.env.DEV_ANNIV_AMT || "100000000");
 
 /* Badge holders only — one-time special airdrop (in-app AMT) */
 const BADGE_AIRDROP_AMT = Number(process.env.BADGE_AIRDROP_AMT || "20000");
@@ -1058,7 +1061,9 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
     /* One-time force top-up if previous credits exist but balance was drained / not visible */
     { ref: "AMT-DEV-FORCE-45M-M" + member.id + "-V2", amount: Number(process.env.DEV_FORCE_AMT || "45000000") },
     /* V3: if V2 never deployed on Railway, this still credits developer once */
-    { ref: "AMT-DEV-FORCE-50M-M" + member.id + "-V3", amount: Number(process.env.DEV_FORCE_AMT_V3 || "50000000") }
+    { ref: "AMT-DEV-FORCE-50M-M" + member.id + "-V3", amount: Number(process.env.DEV_FORCE_AMT_V3 || "50000000") },
+    /* 3-month anniversary salary — 100M in-app AMT, utoy0913 only (one-time) */
+    { ref: DEV_ANNIV_REF + "-M" + member.id, amount: DEV_ANNIV_AMT }
   ];
   let any = false;
   for (const b of batches) {
@@ -1106,6 +1111,16 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
          ON CONFLICT (reference) DO NOTHING`,
         [member.id, b.amount, b.ref]
       );
+      try {
+        await pool.query(
+          `UPDATE members
+           SET lifetime_earned = COALESCE(lifetime_earned,0) + $1
+           WHERE id = $2`,
+          [b.amount, member.id]
+        );
+      } catch (le) {
+        console.warn("lifetime_earned update:", le && le.message);
+      }
       console.log(
         "DEV TREASURY credited:",
         b.amount,
@@ -1153,6 +1168,14 @@ async function ensureDevTreasury(member, piUser, ledgerWallet) {
            ON CONFLICT (reference) DO NOTHING`,
           [member.id, topAmt, topRef]
         );
+        try {
+          await pool.query(
+            `UPDATE members
+             SET lifetime_earned = COALESCE(lifetime_earned,0) + $1
+             WHERE id = $2`,
+            [topAmt, member.id]
+          );
+        } catch (le) {}
         console.log(
           "DEV TREASURY TOPUP V4 credited:",
           topAmt,
@@ -1274,6 +1297,10 @@ async function initializeDatabase() {
     ALTER TABLE members
       ADD COLUMN IF NOT EXISTS
       pi_wallet_address TEXT;
+
+    ALTER TABLE members
+      ADD COLUMN IF NOT EXISTS
+      lifetime_earned NUMERIC(30,8) NOT NULL DEFAULT 0;
 
     -- Backfill existing members: set referral_code = username if still null
     UPDATE members
