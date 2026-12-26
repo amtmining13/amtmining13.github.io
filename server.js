@@ -1716,11 +1716,16 @@ app.all(
         console.error("DEV TREASURY on verify:", te.message || te);
       }
       let bal = 0;
+      let lifetimeEarned = 0;
       try { bal = await getBalance(req.member.id); } catch (be) {}
+      try { lifetimeEarned = await getLifetimeEarned(req.member.id); } catch (be) {}
 
       res.json({
         ok: true,
         balance: bal,
+        lifetimeEarned,
+        lifetimeMined: lifetimeEarned,
+        totalMined: lifetimeEarned,
         devTreasuryCredited: devCredited,
         memberId: req.member.id,
         username:
@@ -1832,6 +1837,10 @@ app.get(
   "/api/profile",
   requireAuth,
   async (req, res) => {
+    let lifetimeEarned = 0;
+    let balance = 0;
+    try { balance = await getBalance(req.member.id); } catch (_) {}
+    try { lifetimeEarned = await getLifetimeEarned(req.member.id); } catch (_) {}
     res.json({
       ok: true,
 
@@ -1840,6 +1849,11 @@ app.get(
 
       username:
         req.piUser.username,
+
+      balance,
+      lifetimeEarned,
+      lifetimeMined: lifetimeEarned,
+      totalMined: lifetimeEarned,
 
       kycStatus:
         req.member.kyc_status,
@@ -2068,6 +2082,32 @@ async function getBalance(
   );
 }
 
+/** Total ever credited to miner (all positive ledger rows). Spends do not reduce this. */
+async function getLifetimeEarned(memberId, db = pool) {
+  try {
+    const result = await db.query(
+      `
+      SELECT COALESCE(SUM(amount), 0)::NUMERIC(30,8) AS earned
+      FROM amt_ledger
+      WHERE member_id = $1 AND amount > 0
+      `,
+      [memberId]
+    );
+    const earned = Number(result.rows[0]?.earned || 0);
+    // Keep members.lifetime_earned in sync for migration exports
+    try {
+      await db.query(
+        `UPDATE members SET lifetime_earned = $1 WHERE id = $2`,
+        [earned, memberId]
+      );
+    } catch (_) {}
+    return earned;
+  } catch (e) {
+    console.warn("getLifetimeEarned:", e && e.message);
+    return 0;
+  }
+}
+
 async function getStakingSummary(
   memberId,
   db = pool
@@ -2129,6 +2169,11 @@ app.get(
         req.member.id
       );
 
+    const lifetimeEarned =
+      await getLifetimeEarned(
+        req.member.id
+      );
+
     const staking =
       await getStakingSummary(
         req.member.id
@@ -2149,6 +2194,10 @@ app.get(
         "AMT",
 
       balance,
+
+      lifetimeEarned,
+      lifetimeMined: lifetimeEarned,
+      totalMined: lifetimeEarned,
 
       availableBalance:
         balance,
@@ -17835,24 +17884,29 @@ app.get("/api/admin/records", requireAuth, async (req, res) => {
     );
     const list = await pool.query(
       `SELECT m.id, m.username, m.created_at,
-              COALESCE(b.bal,0)::float8 AS balance
+              COALESCE(b.bal,0)::float8 AS balance,
+              COALESCE(e.earned,0)::float8 AS lifetime_earned
        FROM members m
        LEFT JOIN (SELECT member_id, SUM(amount) AS bal FROM amt_ledger GROUP BY member_id) b ON b.member_id = m.id
+       LEFT JOIN (SELECT member_id, SUM(amount) AS earned FROM amt_ledger WHERE amount > 0 GROUP BY member_id) e ON e.member_id = m.id
        ORDER BY m.created_at ASC
        LIMIT 5000`
     );
     const bal = list.rows.reduce((a, x) => a + (Number(x.balance) || 0), 0);
+    const totalEarned = list.rows.reduce((a, x) => a + (Number(x.lifetime_earned) || 0), 0);
     res.json({
       ok: true,
       total: total.rows[0].c,
       totalBalance: bal,
+      totalLifetimeEarned: totalEarned,
       newToday: (daily.rows.find((x) => x.d === new Date().toISOString().slice(0, 10)) || { c: 0 }).c,
       daily: daily.rows,
       miners: list.rows.map((x) => ({
         id: String(x.id),
         username: x.username || "",
         joined: x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : "",
-        balance: Number(x.balance) || 0
+        balance: Number(x.balance) || 0,
+        lifetimeEarned: Number(x.lifetime_earned) || 0
       }))
     });
   } catch (e) {
