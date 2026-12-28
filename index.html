@@ -1717,6 +1717,20 @@ CLAIM DAILY REWARD
 <div id="stakedBalance" class="stat-value">0 AMT</div>
 </div>
 </div>
+<div class="grid" style="margin-top:11px">
+<div class="stat" style="border-color:rgba(255,212,82,.25)">
+<div class="stat-label">Lifetime Earned</div>
+<div id="lifetimeEarned" class="stat-value" style="color:#ffd452">0 AMT</div>
+</div>
+<div class="stat">
+<div class="stat-label">Pending Stake Rewards</div>
+<div id="pendingStakeRewards" class="stat-value">0 AMT</div>
+</div>
+</div>
+<div class="muted" style="margin-top:10px;font-size:11px;line-height:1.45">
+<b>Lifetime Earned</b> = total AMT ever credited to you (mine, daily, spin, airdrop, rewards). Spends do not reduce it.<br>
+Only <b>you</b> can see your own record.
+</div>
 </div>
 
 <!-- AMT VIRTUAL CARD + TAG -->
@@ -1820,6 +1834,18 @@ CLAIM DAILY REWARD
 <div class="balance-row">
 <span class="balance-row-label">In-app AMT</span>
 <span class="balance-row-value" id="balInApp">0</span>
+</div>
+<div class="balance-row">
+<span class="balance-row-label">Lifetime Earned</span>
+<span class="balance-row-value" id="balLifetimeEarned" style="color:#ffd452">0</span>
+</div>
+<div class="balance-row">
+<span class="balance-row-label">Staked</span>
+<span class="balance-row-value" id="balStaked">0</span>
+</div>
+<div class="balance-row">
+<span class="balance-row-label">Pending stake rewards</span>
+<span class="balance-row-value" id="balPendingStake">0</span>
 </div>
 <div class="balance-row">
 <span class="balance-row-label">On-chain AMT</span>
@@ -4519,6 +4545,19 @@ data.staked??
 0
 );
 
+const lifetime=num(
+data.lifetimeEarned??
+data.lifetimeMined??
+data.totalMined??
+0
+);
+
+const pendingStake=num(
+data.pendingStakingRewards??
+data.pendingRewards??
+0
+);
+
 $("walletBalance").textContent=
 fmt(balance);
 
@@ -4528,8 +4567,24 @@ fmt(available)+" AMT";
 $("stakedBalance").textContent=
 fmt(staked)+" AMT";
 
+if($("lifetimeEarned")){
+  $("lifetimeEarned").textContent = fmt(lifetime)+" AMT";
+}
+if($("pendingStakeRewards")){
+  $("pendingStakeRewards").textContent = fmt(pendingStake)+" AMT";
+}
+
 if($("balInApp")){
   $("balInApp").textContent = fmt(available) + " AMT";
+}
+if($("balLifetimeEarned")){
+  $("balLifetimeEarned").textContent = fmt(lifetime) + " AMT";
+}
+if($("balStaked")){
+  $("balStaked").textContent = fmt(staked) + " AMT";
+}
+if($("balPendingStake")){
+  $("balPendingStake").textContent = fmt(pendingStake) + " AMT";
 }
 
 // AMT Ledger Address
